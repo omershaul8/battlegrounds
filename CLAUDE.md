@@ -3,15 +3,18 @@
 Browser tool (Vite + React + TypeScript, no backend) for illustrating D&D combat on uploaded maps.
 See README.md for features and commands.
 
-## Release process (do this for every change pushed to GitHub)
+## Release process
 
-1. `npm test` and `npm run build` must pass.
-2. Push the work branch and fast-forward `main`. Pushing `main` deploys GitHub Pages:
-   https://omershaul8.github.io/battlegrounds/ (check the "Deploy to GitHub Pages" workflow run).
-3. **Always also update the Claude artifact preview** at
-   https://claude.ai/artifact/2i72cP9JD9Yn87ZHgq4nLk :
-   - `npm run build:artifact` (writes `dist/battlegrounds-artifact.html`)
-   - publish that file with the Artifact tool, passing the URL above as `url` so the link stays the same.
+The user reviews changes on the artifact first and decides when GitHub is updated.
+
+1. After each change: `npm test` and `npm run build:artifact` must pass
+   (writes `dist/battlegrounds-artifact.html`).
+2. **Publish only the Claude artifact preview** at https://claude.ai/artifact/2i72cP9JD9Yn87ZHgq4nLk :
+   publish that file with the Artifact tool, passing the URL above as `url` so the link stays the same.
+   Commit locally on the work branch, but **do not push**.
+3. **Only when the user says to update the repo:** push the work branch and fast-forward `main`.
+   Pushing `main` deploys GitHub Pages: https://omershaul8.github.io/battlegrounds/
+   (check the "Deploy to GitHub Pages" workflow run).
 
 ## Notes
 
