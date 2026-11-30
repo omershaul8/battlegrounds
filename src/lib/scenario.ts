@@ -16,12 +16,13 @@ export function newScenario(mapName: string, blob: Blob, grid: GridConfig): Scen
   };
 }
 
-export function newToken(p: { name: string; color: string; size: TokenSize; x: number; y: number }): Token {
+export function newToken(p: { name: string; color: string; size: TokenSize; x: number; y: number; icon?: string }): Token {
   return {
     id: uid(),
     name: p.name,
     label: '',
     color: p.color,
+    icon: p.icon,
     size: p.size,
     x: p.x,
     y: p.y,

@@ -5,6 +5,8 @@ import type { ScenarioStore } from '../../hooks/useScenario';
 import { SIZE_NAMES, TEMPLATE_NAMES, freeSpotNear, newToken, resetTrail, tokensInCells } from '../../lib/scenario';
 import { pathDistanceFt } from '../../lib/distance';
 import { cellsInTemplate } from '../../lib/templates';
+import { getIcon } from '../../lib/tokenIcons';
+import IconPicker, { TokenGlyph } from './IconPicker';
 
 export const PALETTE = [
   { color: '#2f6fed', name: 'Party' },
@@ -56,6 +58,7 @@ export default function CombatSidebar(p: Props) {
   const [name, setName] = useState('');
   const [color, setColor] = useState(PALETTE[0].color);
   const [size, setSize] = useState<TokenSize>(1);
+  const [icon, setIcon] = useState<string | undefined>(undefined);
   const portraitInput = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
   const rule = scenario.rulerRule;
@@ -71,12 +74,21 @@ export default function CombatSidebar(p: Props) {
     template && store.change((s) => ({ ...s, templates: s.templates.map((t) => (t.id === template.id ? { ...t, ...patch } : t)) }));
 
   const addToken = () => {
-    const paletteName = PALETTE.find((x) => x.color === color)?.name ?? 'Token';
-    const count = scenario.tokens.filter((t) => t.color === color).length + 1;
-    const finalName = name.trim() || `${paletteName} ${count}`;
+    const base = getIcon(icon)?.label ?? PALETTE.find((x) => x.color === color)?.name ?? 'Token';
+    const count = scenario.tokens.filter((t) => t.name === base || t.name.startsWith(`${base} `)).length + 1;
+    const auto = !name.trim();
     const spot = freeSpotNear(scenario.tokens, p.centerCell(), size);
-    const t = newToken({ name: finalName, color, size, x: spot.x, y: spot.y });
-    store.change((s) => ({ ...s, tokens: [...s.tokens, t] }));
+    const t = newToken({ name: auto ? `${base} ${count}` : name.trim(), color, size, x: spot.x, y: spot.y, icon });
+    // Number look-alike creatures once there are two or more, so they can be told apart on the map.
+    const numbered = auto && icon && count > 1;
+    if (numbered) t.label = String(count);
+    store.change((s) => ({
+      ...s,
+      tokens: [
+        ...s.tokens.map((x) => (numbered && x.name === `${base} 1` && x.icon === icon && !x.label ? { ...x, label: '1' } : x)),
+        t,
+      ],
+    }));
     onSelect({ kind: 'token', id: t.id });
     setName('');
   };
@@ -103,6 +115,7 @@ export default function CombatSidebar(p: Props) {
               </button>
             ))}
           </div>
+          <IconPicker id="new-token-icon" value={icon} color={color} onChange={setIcon} />
           <div className="row">
             <select id="new-token-size" aria-label="New token size" value={size} onChange={(e) => setSize(Number(e.target.value) as TokenSize)}>
               {([1, 2, 3, 4] as TokenSize[]).map((n) => <option key={n} value={n}>{SIZE_NAMES[n]}</option>)}
@@ -125,6 +138,10 @@ export default function CombatSidebar(p: Props) {
             <label>Color
               <input id="token-color" type="color" value={token.color} onChange={(e) => changeToken({ color: e.target.value })} />
             </label>
+          </div>
+          <div className="field">
+            <span>Shape</span>
+            <IconPicker id="token-icon" value={token.icon} color={token.color} onChange={(i) => changeToken({ icon: i })} />
           </div>
           <label>Size
             <select id="token-size" value={token.size} onChange={(e) => changeToken({ size: Number(e.target.value) as TokenSize })}>
@@ -202,7 +219,7 @@ export default function CombatSidebar(p: Props) {
               return (
                 <li key={t.id}>
                   <button className={selection?.kind === 'token' && selection.id === t.id ? 'on' : ''} onClick={() => onSelect({ kind: 'token', id: t.id })}>
-                    <span className="dot" style={{ background: t.color }} />
+                    <TokenGlyph icon={t.icon} color={t.color} size={20} />
                     <span className="grow">{t.name}</span>
                     {ft > 0 && <span className="ft">{ft} ft</span>}
                   </button>
@@ -259,6 +276,10 @@ export default function CombatSidebar(p: Props) {
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) p.onImport(f); }} />
         {p.status && <p className="hint" role="status">{p.status}</p>}
         <p className="hint">Changes save automatically in this browser.</p>
+        <p className="hint credit">
+          Creature icons by <a href="https://game-icons.net" target="_blank" rel="noreferrer">game-icons.net</a>, licensed{' '}
+          <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>.
+        </p>
       </section>
     </aside>
   );

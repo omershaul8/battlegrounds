@@ -5,6 +5,7 @@ import { cellAt, gridToImage, imageToGrid, snapAngle, snapHalf } from '../../lib
 import { cellsInTemplate, cubeSigns, handlePoint, templateDir } from '../../lib/templates';
 import { gridDistanceFt, pathDistanceFt, stepPath } from '../../lib/distance';
 import { initials, moveToken, uid } from '../../lib/scenario';
+import { getIcon } from '../../lib/tokenIcons';
 import { contrastText, drawGrid, drawMap, drawTag, prepareCanvas } from '../../lib/draw';
 import { useViewport } from '../../hooks/useViewport';
 import type { ScenarioStore } from '../../hooks/useScenario';
@@ -50,6 +51,18 @@ type Drag =
   | { kind: 'ruler'; a: Cell };
 
 const HANDLE_R = 7;
+
+const iconPaths = new Map<string, Path2D>();
+function iconPath(id: string): Path2D | undefined {
+  const icon = getIcon(id);
+  if (!icon) return undefined;
+  let p = iconPaths.get(id);
+  if (!p) {
+    p = new Path2D(icon.path);
+    iconPaths.set(id, p);
+  }
+  return p;
+}
 const ANGLE_STEP = 15;
 
 /** Replace one token, returning the same scenario object when nothing changed. */
@@ -208,7 +221,8 @@ export default function CombatCanvas(props: Props) {
       ctx.restore();
     }
 
-    // Tokens.
+    // Tokens. Name and distance tags are drawn afterwards so neighbours never cover them.
+    const tags: [string, number, number, string?][] = [];
     for (const t of scenario.tokens) {
       const c = toScreen({ x: t.x + t.size / 2, y: t.y + t.size / 2 });
       const r = ((t.size * cs) / 2) * 0.88;
@@ -230,6 +244,14 @@ export default function CombatCanvas(props: Props) {
         const k = Math.max((2 * r) / im.naturalWidth, (2 * r) / im.naturalHeight);
         ctx.drawImage(im, c.x - (im.naturalWidth * k) / 2, c.y - (im.naturalHeight * k) / 2, im.naturalWidth * k, im.naturalHeight * k);
         ctx.restore();
+      } else if (t.icon && iconPath(t.icon)) {
+        const side = r * 1.3;
+        ctx.save();
+        ctx.translate(c.x - side / 2, c.y - side / 2);
+        ctx.scale(side / 512, side / 512);
+        ctx.fillStyle = contrastText(t.color);
+        ctx.fill(iconPath(t.icon)!);
+        ctx.restore();
       } else {
         const text = t.label || initials(t.name);
         ctx.fillStyle = contrastText(t.color);
@@ -250,9 +272,29 @@ export default function CombatCanvas(props: Props) {
         ctx.stroke();
       }
       ctx.restore();
-      if (cs >= 18) drawTag(ctx, t.name, c.x, c.y + r + 12);
-      if (t.trail.length > 1) drawTag(ctx, `${pathDistanceFt(t.trail, scenario.rulerRule)} ft`, c.x, c.y - r - 12, '700 12px system-ui, sans-serif');
+      if (t.label && (t.icon || t.image)) {
+        const br = Math.max(8, Math.min(r * 0.38, 14));
+        const bx = c.x + r * 0.72;
+        const by = c.y - r * 0.72;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fillStyle = '#111';
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = t.color;
+        ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.font = `700 ${br * (t.label.length > 1 ? 0.95 : 1.25)}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(t.label, bx, by + 0.5);
+        ctx.restore();
+      }
+      if (cs >= 18) tags.push([t.name, c.x, c.y + r + 12]);
+      if (t.trail.length > 1) tags.push([`${pathDistanceFt(t.trail, scenario.rulerRule)} ft`, c.x, c.y - r - 12, '700 12px system-ui, sans-serif']);
     }
+    for (const [text, x, y, font] of tags) drawTag(ctx, text, x, y, font);
 
     // Ruler.
     if (ruler) {

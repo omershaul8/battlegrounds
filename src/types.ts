@@ -38,8 +38,10 @@ export interface Token {
   /** Short text drawn on the token (1–3 chars). Empty means use initials. */
   label: string;
   color: string;
-  /** Optional portrait as a data URL. */
+  /** Optional portrait as a data URL. Takes precedence over `icon`. */
   image?: string;
+  /** Optional creature silhouette id from TOKEN_ICONS. */
+  icon?: string;
   size: TokenSize;
   /** Top-left square of the footprint. */
   x: number;
