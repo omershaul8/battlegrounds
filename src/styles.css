@@ -107,3 +107,45 @@ button.mini.x { color: var(--muted); }
 .cond-dots { display: inline-flex; gap: 2px; align-items: center; }
 .cond-dots .dot { width: 8px; height: 8px; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
 .cond-dots .more { font-size: 10px; color: var(--muted); }
+.dice-tray { position: absolute; right: 12px; bottom: 12px; width: 300px; max-height: calc(100% - 72px); overflow-y: auto; z-index: 6;
+  display: flex; flex-direction: column; gap: 10px; padding: 12px; background: rgba(24, 27, 34, .97); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.dice-tray header { display: flex; align-items: center; gap: 8px; }
+.dice-tray h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0; }
+.dice-tray .who { flex: 1; font-size: 12px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dice-buttons { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.dice-buttons button { padding: 7px 0; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 12px; }
+.dice-form { display: flex; flex-direction: column; gap: 8px; }
+.formula-row { display: flex; gap: 4px; }
+.formula-row input { flex: 1; min-width: 0; font: 600 15px ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; padding: 7px 8px; background: #12141a; color: inherit; border: 1px solid #333844; border-radius: 4px; }
+.formula-row input[aria-invalid=true] { border-color: var(--danger); }
+.formula-row .mod { padding: 0 9px; font-variant-numeric: tabular-nums; }
+.dice-form .row { display: flex; gap: 8px; }
+.dice-form .row .grow { flex: 1; }
+.dice-tray .seg button { font-size: 12px; padding: 6px 4px; }
+.dice-error { margin: 0; font-size: 12px; color: #ff9c9c; }
+.dice-result { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: #12141a; border: 1px solid #333844; border-radius: 8px; }
+.dice-result.nat20 { border-color: #22c55e; box-shadow: 0 0 0 1px #22c55e inset; }
+.dice-result.nat1 { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger) inset; }
+.dice-result .total { font: 800 34px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; min-width: 2ch; text-align: center; color: var(--gold); animation: dice-pop .35s ease-out; }
+.dice-result.nat20 .total { color: #4ade80; }
+.dice-result.nat1 .total { color: #f87171; }
+.dice-result .detail { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12px; }
+.dice-result .formula { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.dice-result .nat { font-weight: 700; }
+.dice-result.nat20 .nat { color: #4ade80; }
+.dice-result.nat1 .nat { color: #f87171; }
+.breakdown { color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.breakdown .op { margin: 0 4px; }
+.breakdown .die.dropped { text-decoration: line-through; opacity: .55; }
+.breakdown .die.crit, .dice-history .crit { color: #4ade80; font-weight: 700; }
+.breakdown .die.fumble, .dice-history .fumble { color: #f87171; font-weight: 700; }
+.dice-history { display: flex; flex-direction: column; gap: 4px; }
+.history-head { display: flex; align-items: center; justify-content: space-between; }
+.dice-history h3 { font-size: 11px; font-weight: 600; color: var(--muted); margin: 0; letter-spacing: .04em; }
+.dice-history ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.dice-history li { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 2px 0; border-top: 1px solid var(--line); }
+.dice-history .h-total { min-width: 3ch; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dice-history .h-text { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes dice-pop { from { transform: scale(.6); opacity: .3; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dice-result .total { animation: none; } }
+@media (max-width: 760px) { .dice-tray { left: 8px; right: 8px; bottom: 8px; width: auto; max-height: calc(100% - 100px); } }

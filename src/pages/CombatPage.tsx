@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import CombatCanvas, { type CombatApi, type Ruler, type Selection, type TemplateDraft, type Tool } from '../components/combat/CombatCanvas';
 import CombatSidebar, { AREA_COLORS } from '../components/combat/CombatSidebar';
 import ToolBar from '../components/combat/ToolBar';
+import DiceTray from '../components/combat/DiceTray';
 import type { ScenarioStore } from '../hooks/useScenario';
 import type { Scenario } from '../types';
 import { blobToDataUrl, exportScenario } from '../lib/scenarioIO';
@@ -25,6 +26,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   const [ruler, setRuler] = useState<Ruler | null>(null);
   const [mapDataUrl, setMapDataUrl] = useState('');
   const [status, setStatus] = useState('');
+  const [diceOpen, setDiceOpen] = useState(false);
   const api = useRef<CombatApi | null>(null);
 
   useEffect(() => {
@@ -74,9 +76,21 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
       } else if (e.key === 'Escape') {
         setSelection(null);
         setTool('select');
-      } else if (!mod && e.key.toLowerCase() === 'v') setTool('select');
-      else if (!mod && e.key.toLowerCase() === 'r') setTool('ruler');
-      else if (!mod && e.key.toLowerCase() === 'a') setTool('template');
+      } else if (!mod && !e.altKey) {
+        // Single-letter shortcuts. preventDefault stops the key from also being typed into
+        // a field that gets focus as a result (the dice tray focuses its formula box).
+        const k = e.key.toLowerCase();
+        const action =
+          k === 'd' ? () => setDiceOpen((o) => !o)
+          : k === 'v' ? () => setTool('select')
+          : k === 'r' ? () => setTool('ruler')
+          : k === 'a' ? () => setTool('template')
+          : null;
+        if (action) {
+          e.preventDefault();
+          action();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -134,7 +148,15 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           canRedo={store.canRedo}
           onZoom={(f) => api.current?.zoomBy(f)}
           onFit={() => api.current?.fit()}
+          diceOpen={diceOpen}
+          onDice={() => setDiceOpen((o) => !o)}
         />
+        {diceOpen && (
+          <DiceTray
+            who={selection?.kind === 'token' ? scenario.tokens.find((t) => t.id === selection.id)?.name : undefined}
+            onClose={() => setDiceOpen(false)}
+          />
+        )}
       </div>
       <CombatSidebar
         scenario={scenario}
