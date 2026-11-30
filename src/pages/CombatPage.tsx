@@ -1,0 +1,155 @@
+import { useEffect, useRef, useState } from 'react';
+import CombatCanvas, { type CombatApi, type Ruler, type Selection, type TemplateDraft, type Tool } from '../components/combat/CombatCanvas';
+import CombatSidebar, { AREA_COLORS } from '../components/combat/CombatSidebar';
+import ToolBar from '../components/combat/ToolBar';
+import type { ScenarioStore } from '../hooks/useScenario';
+import type { Scenario } from '../types';
+import { blobToDataUrl, exportScenario } from '../lib/scenarioIO';
+
+interface Props {
+  image: HTMLImageElement;
+  scenario: Scenario;
+  store: ScenarioStore;
+  onImport: (file: File) => void;
+  importStatus: string;
+}
+
+function fileName(name: string) {
+  return `${name.trim().replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'scenario'}.battlegrounds.json`;
+}
+
+export default function CombatPage({ image, scenario, store, onImport, importStatus }: Props) {
+  const [tool, setTool] = useState<Tool>('select');
+  const [selection, setSelection] = useState<Selection>(null);
+  const [draft, setDraft] = useState<TemplateDraft>({ kind: 'circle', sizeFt: 20, color: AREA_COLORS[0] });
+  const [ruler, setRuler] = useState<Ruler | null>(null);
+  const [mapDataUrl, setMapDataUrl] = useState('');
+  const [status, setStatus] = useState('');
+  const api = useRef<CombatApi | null>(null);
+
+  useEffect(() => {
+    if (tool !== 'ruler') setRuler(null);
+    // The area panel edits the selected area; drawing a new one must edit the draft instead.
+    if (tool === 'template') setSelection((s) => (s?.kind === 'template' ? null : s));
+  }, [tool]);
+
+  useEffect(() => {
+    let live = true;
+    blobToDataUrl(scenario.map.blob).then((u) => live && setMapDataUrl(u));
+    return () => {
+      live = false;
+    };
+  }, [scenario.map.blob]);
+
+  useEffect(() => setStatus(importStatus), [importStatus]);
+
+  // Drop the selection if its item disappears (undo, delete, import).
+  useEffect(() => {
+    if (!selection) return;
+    const list = selection.kind === 'token' ? scenario.tokens : scenario.templates;
+    if (!list.some((x) => x.id === selection.id)) setSelection(null);
+  }, [scenario, selection]);
+
+  // Keyboard shortcuts.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.closest('input, textarea, select')) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) store.redo();
+        else store.undo();
+      } else if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        store.redo();
+      } else if (!mod && (e.key === 'Delete' || e.key === 'Backspace') && selection) {
+        e.preventDefault();
+        store.change((s) =>
+          selection.kind === 'token'
+            ? { ...s, tokens: s.tokens.filter((t) => t.id !== selection.id) }
+            : { ...s, templates: s.templates.filter((t) => t.id !== selection.id) },
+        );
+        setSelection(null);
+      } else if (e.key === 'Escape') {
+        setSelection(null);
+        setTool('select');
+      } else if (!mod && e.key.toLowerCase() === 'v') setTool('select');
+      else if (!mod && e.key.toLowerCase() === 'r') setTool('ruler');
+      else if (!mod && e.key.toLowerCase() === 'a') setTool('template');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [store, selection]);
+
+  const json = () => exportScenario(scenario, mapDataUrl);
+
+  const onExport = () => {
+    if (!mapDataUrl) return setStatus('Still preparing the map image, try again in a moment.');
+    const url = URL.createObjectURL(new Blob([json()], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName(scenario.name);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    setStatus(`Saved ${a.download}. If nothing downloaded, use Copy JSON and paste it into a .json file.`);
+  };
+
+  const onCopy = () => {
+    if (!mapDataUrl) return setStatus('Still preparing the map image, try again in a moment.');
+    navigator.clipboard
+      .writeText(json())
+      .then(() => setStatus('Copied the scenario JSON. Paste it into a file ending in .json to keep it.'))
+      .catch(() => setStatus('This browser blocked copying. Try Save file instead.'));
+  };
+
+  return (
+    <div className="main">
+      <div className="stage">
+        <CombatCanvas
+          image={image}
+          store={store}
+          scenario={scenario}
+          tool={tool}
+          selection={selection}
+          onSelect={setSelection}
+          draft={draft}
+          onTemplateCreated={(t) => {
+            store.change((s) => ({ ...s, templates: [...s.templates, t] }));
+            setSelection({ kind: 'template', id: t.id });
+            setTool('select');
+          }}
+          ruler={ruler}
+          onRuler={setRuler}
+          apiRef={api}
+        />
+        <ToolBar
+          tool={tool}
+          onTool={setTool}
+          onUndo={store.undo}
+          onRedo={store.redo}
+          canUndo={store.canUndo}
+          canRedo={store.canRedo}
+          onZoom={(f) => api.current?.zoomBy(f)}
+          onFit={() => api.current?.fit()}
+        />
+      </div>
+      <CombatSidebar
+        scenario={scenario}
+        store={store}
+        tool={tool}
+        selection={selection}
+        onSelect={setSelection}
+        draft={draft}
+        onDraft={setDraft}
+        centerCell={() => api.current?.centerCell() ?? { x: 0, y: 0 }}
+        onExport={onExport}
+        onCopy={onCopy}
+        onImport={onImport}
+        status={status}
+      />
+    </div>
+  );
+}

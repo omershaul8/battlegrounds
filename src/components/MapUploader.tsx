@@ -2,12 +2,14 @@ import { useRef, useState } from 'react';
 
 interface Props {
   onFile: (file: File) => void;
+  onImport: (file: File) => void;
 }
 
 const ACCEPT = ['image/png', 'image/jpeg', 'image/webp'];
 
-export default function MapUploader({ onFile }: Props) {
+export default function MapUploader({ onFile, onImport }: Props) {
   const input = useRef<HTMLInputElement>(null);
+  const importInput = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [error, setError] = useState('');
 
@@ -39,6 +41,10 @@ export default function MapUploader({ onFile }: Props) {
           data-testid="file-input"
           onChange={(e) => handle(e.target.files?.[0])}
         />
+        <p className="hint">or</p>
+        <button onClick={() => importInput.current?.click()}>Open a saved scenario (.json)</button>
+        <input ref={importInput} type="file" accept=".json,application/json" hidden data-testid="import-input"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) onImport(f); e.target.value = ''; }} />
         {error && <p role="alert" style={{ color: '#ff7b7b' }}>{error}</p>}
       </div>
     </div>

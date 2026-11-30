@@ -1,0 +1,63 @@
+import type { Scenario } from '../types';
+import { DEFAULT_GRID } from '../types';
+
+export interface ExportedScenario extends Omit<Scenario, 'map'> {
+  app: 'battlegrounds';
+  version: 1;
+  map: { name: string; dataUrl: string };
+}
+
+export function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as string);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
+export function dataUrlToBlob(url: string): Blob {
+  const m = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(url);
+  if (!m) throw new Error('The map image in this file is not a valid data URL.');
+  const type = m[1] || 'application/octet-stream';
+  if (!m[2]) return new Blob([decodeURIComponent(m[3])], { type });
+  const bin = atob(m[3]);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
+
+export function exportScenario(s: Scenario, mapDataUrl: string): string {
+  const out: ExportedScenario = {
+    app: 'battlegrounds',
+    version: 1,
+    name: s.name,
+    map: { name: s.map.name, dataUrl: mapDataUrl },
+    grid: s.grid,
+    tokens: s.tokens,
+    templates: s.templates,
+    rulerRule: s.rulerRule,
+  };
+  return JSON.stringify(out);
+}
+
+export function parseScenario(text: string): Scenario {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error('This file is not valid JSON.');
+  }
+  const d = raw as Partial<ExportedScenario>;
+  if (!d || d.app !== 'battlegrounds') throw new Error('This is not a Battlegrounds scenario file.');
+  if (d.version !== 1) throw new Error(`Unsupported scenario version: ${String(d.version)}.`);
+  if (!d.map?.dataUrl) throw new Error('The scenario file has no map image.');
+  return {
+    name: d.name || 'Imported scenario',
+    map: { name: d.map.name || 'map', blob: dataUrlToBlob(d.map.dataUrl) },
+    grid: { ...DEFAULT_GRID, ...d.grid },
+    tokens: Array.isArray(d.tokens) ? d.tokens : [],
+    templates: Array.isArray(d.templates) ? d.templates : [],
+    rulerRule: d.rulerRule === '5-10-5' ? '5-10-5' : '5-5-5',
+  };
+}

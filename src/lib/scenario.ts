@@ -1,0 +1,97 @@
+import type { Cell, GridConfig, Scenario, Template, Token, TokenSize } from '../types';
+import { stepPath } from './distance';
+
+export function uid(): string {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+export function newScenario(mapName: string, blob: Blob, grid: GridConfig): Scenario {
+  return {
+    name: mapName.replace(/\.[^.]+$/, '') || 'Untitled scenario',
+    map: { name: mapName, blob },
+    grid,
+    tokens: [],
+    templates: [],
+    rulerRule: '5-5-5',
+  };
+}
+
+export function newToken(p: { name: string; color: string; size: TokenSize; x: number; y: number }): Token {
+  return {
+    id: uid(),
+    name: p.name,
+    label: '',
+    color: p.color,
+    size: p.size,
+    x: p.x,
+    y: p.y,
+    start: { x: p.x, y: p.y },
+    trail: [{ x: p.x, y: p.y }],
+  };
+}
+
+/** Move a token, extending its trail square by square. Stepping back onto the trail shortens it. */
+export function moveToken(t: Token, x: number, y: number): Token {
+  if (x === t.x && y === t.y) return t;
+  let trail = t.trail.length ? [...t.trail] : [{ x: t.x, y: t.y }];
+  for (const c of stepPath({ x: t.x, y: t.y }, { x, y })) {
+    const i = trail.findIndex((p) => p.x === c.x && p.y === c.y);
+    if (i >= 0) trail = trail.slice(0, i + 1);
+    else trail.push(c);
+  }
+  return { ...t, x, y, trail };
+}
+
+export function resetTrail(t: Token): Token {
+  return { ...t, start: { x: t.x, y: t.y }, trail: [{ x: t.x, y: t.y }] };
+}
+
+export function tokenCells(t: Token): Cell[] {
+  const out: Cell[] = [];
+  for (let dy = 0; dy < t.size; dy++) for (let dx = 0; dx < t.size; dx++) out.push({ x: t.x + dx, y: t.y + dy });
+  return out;
+}
+
+export function tokensInCells(tokens: Token[], cells: Cell[]): Token[] {
+  const set = new Set(cells.map((c) => `${c.x},${c.y}`));
+  return tokens.filter((t) => tokenCells(t).some((c) => set.has(`${c.x},${c.y}`)));
+}
+
+export function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
+/** Find a free top-left square near `c` for a token of `size`. */
+export function freeSpotNear(tokens: Token[], c: Cell, size: number): Cell {
+  const taken = new Set(tokens.flatMap(tokenCells).map((p) => `${p.x},${p.y}`));
+  const fits = (x: number, y: number) => {
+    for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) if (taken.has(`${x + dx},${y + dy}`)) return false;
+    return true;
+  };
+  for (let r = 0; r <= 8; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        if (fits(c.x + dx, c.y + dy)) return { x: c.x + dx, y: c.y + dy };
+      }
+    }
+  }
+  return c;
+}
+
+export const SIZE_NAMES: Record<TokenSize, string> = {
+  1: 'Medium or smaller',
+  2: 'Large',
+  3: 'Huge',
+  4: 'Gargantuan',
+};
+
+export const TEMPLATE_NAMES: Record<Template['kind'], string> = {
+  circle: 'Sphere / circle (radius)',
+  cone: 'Cone (length)',
+  line: 'Line (length, 5 ft wide)',
+  cube: 'Cube (side)',
+};

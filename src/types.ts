@@ -21,6 +21,57 @@ export interface Point {
   y: number;
 }
 
+/** Integer grid square coordinates. Square (x, y) spans grid units [x, x+1) × [y, y+1). */
+export interface Cell {
+  x: number;
+  y: number;
+}
+
+export type RulerRule = '5-5-5' | '5-10-5';
+
+/** Footprint in squares: 1 = Tiny/Small/Medium, 2 = Large, 3 = Huge, 4 = Gargantuan. */
+export type TokenSize = 1 | 2 | 3 | 4;
+
+export interface Token {
+  id: string;
+  name: string;
+  /** Short text drawn on the token (1–3 chars). Empty means use initials. */
+  label: string;
+  color: string;
+  /** Optional portrait as a data URL. */
+  image?: string;
+  size: TokenSize;
+  /** Top-left square of the footprint. */
+  x: number;
+  y: number;
+  /** Where the token stood when the current turn started. */
+  start: Cell;
+  /** Top-left positions visited this turn, starting with `start`. */
+  trail: Cell[];
+}
+
+export type TemplateKind = 'circle' | 'cone' | 'line' | 'cube';
+
+export interface Template {
+  id: string;
+  kind: TemplateKind;
+  /** Origin in grid units, snapped to half squares. */
+  origin: Point;
+  sizeFt: number;
+  /** Direction in degrees, 0 = east, 90 = south (screen coordinates). */
+  angle: number;
+  color: string;
+}
+
+export interface Scenario {
+  name: string;
+  map: { name: string; blob: Blob };
+  grid: GridConfig;
+  tokens: Token[];
+  templates: Template[];
+  rulerRule: RulerRule;
+}
+
 export const DEFAULT_GRID: GridConfig = {
   cellSize: 50,
   offsetX: 0,

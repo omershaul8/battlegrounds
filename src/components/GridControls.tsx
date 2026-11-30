@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { GridConfig } from '../types';
 import type { Mode } from './MapViewport';
 
@@ -9,6 +10,8 @@ interface Props {
   onFit: () => void;
   onZoom: (f: number) => void;
   onReset: () => void;
+  onContinue: () => void;
+  hasTokens: boolean;
   imageSize: { w: number; h: number };
 }
 
@@ -17,7 +20,8 @@ const num = (v: string, fallback: number) => {
   return Number.isFinite(n) ? n : fallback;
 };
 
-export default function GridControls({ grid, mode, onMode, onChange, onFit, onZoom, onReset, imageSize }: Props) {
+export default function GridControls({ grid, mode, onMode, onChange, onFit, onZoom, onReset, onContinue, hasTokens, imageSize }: Props) {
+  const [confirmReset, setConfirmReset] = useState(false);
   return (
     <aside className="panel">
       <h2>View</h2>
@@ -73,8 +77,20 @@ export default function GridControls({ grid, mode, onMode, onChange, onFit, onZo
         <input type="color" value={grid.color} onChange={(e) => onChange({ color: e.target.value })} />
       </label>
 
-      <button onClick={onReset}>Choose another map</button>
-      <button className="primary" disabled title="Coming in the next page">Continue to combat</button>
+      <button className="primary" onClick={onContinue}>Continue to combat</button>
+      {confirmReset ? (
+        <div className="confirm">
+          <p className="hint">
+            {hasTokens ? 'This removes the current map and every token and template on it.' : 'This removes the current map.'}
+          </p>
+          <div className="row">
+            <button className="danger" onClick={onReset}>Remove map</button>
+            <button onClick={() => setConfirmReset(false)}>Keep it</button>
+          </div>
+        </div>
+      ) : (
+        <button onClick={() => setConfirmReset(true)}>Choose another map</button>
+      )}
     </aside>
   );
 }

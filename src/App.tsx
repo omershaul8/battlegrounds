@@ -1,143 +1,110 @@
-import { useEffect, useRef, useState } from 'react';
-import MapUploader from './components/MapUploader';
-import MapViewport, { type Mode, type ViewportApi } from './components/MapViewport';
-import GridControls from './components/GridControls';
-import { DEFAULT_GRID, type GridConfig, type Point } from './types';
-import { cellSizeFromPoints, offsetThroughPoint } from './lib/gridMath';
-import { clearMap, loadMap, saveMap } from './lib/storage';
+import { useEffect, useState } from 'react';
+import SetupPage from './pages/SetupPage';
+import CombatPage from './pages/CombatPage';
+import { useScenario } from './hooks/useScenario';
+import { DEFAULT_GRID, type GridConfig } from './types';
+import { newScenario } from './lib/scenario';
+import { parseScenario } from './lib/scenarioIO';
 
-interface Loaded {
-  name: string;
-  blob: Blob;
-  image: HTMLImageElement;
+type Route = 'setup' | 'combat';
+
+function useHashRoute(): [Route | null, (r: Route) => void] {
+  const read = (): Route | null => {
+    const h = window.location.hash.replace(/^#\/?/, '');
+    return h === 'setup' || h === 'combat' ? h : null;
+  };
+  const [route, setRoute] = useState<Route | null>(read);
+  useEffect(() => {
+    const on = () => setRoute(read());
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  return [route, (r) => { window.location.hash = r; setRoute(r); }];
 }
 
-function decode(blob: Blob): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
+/** Decode the scenario's map blob into an image element. */
+function useBlobImage(blob: Blob | undefined): HTMLImageElement | null {
+  const [image, setImage] = useState<HTMLImageElement | null>(null);
+  useEffect(() => {
+    if (!blob) {
+      setImage(null);
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Could not read image'));
+    let live = true;
+    img.onload = () => live && setImage(img);
+    img.onerror = () => live && setImage(null);
     img.src = url;
-  });
+    return () => {
+      live = false;
+      URL.revokeObjectURL(url);
+    };
+  }, [blob]);
+  return image;
 }
 
 export default function App() {
-  const [map, setMap] = useState<Loaded | null>(null);
-  const [grid, setGrid] = useState<GridConfig>(DEFAULT_GRID);
-  const [mode, setMode] = useState<Mode>('pan');
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState('');
-  const api = useRef<ViewportApi | null>(null);
+  const store = useScenario();
+  const { scenario } = store;
+  const image = useBlobImage(scenario?.map.blob);
+  const [route, go] = useHashRoute();
+  const [importStatus, setImportStatus] = useState('');
 
-  // Restore saved map
-  useEffect(() => {
-    loadMap()
-      .then(async (saved) => {
-        if (saved) {
-          setMap({ name: saved.name, blob: saved.blob, image: await decode(saved.blob) });
-          setGrid({ ...DEFAULT_GRID, ...saved.grid });
-        }
-      })
-      .catch(() => {})
-      .finally(() => setReady(true));
-  }, []);
+  if (!store.loaded) return null;
 
-  // Persist
-  useEffect(() => {
-    if (map) saveMap({ name: map.name, blob: map.blob, grid }).catch(() => {});
-  }, [map, grid]);
+  const page: Route = scenario && route !== 'setup' ? 'combat' : 'setup';
 
-  const onFile = async (file: File) => {
+  const onFile = (file: File) => {
+    store.replace(newScenario(file.name, file, { ...DEFAULT_GRID }));
+    go('setup');
+  };
+
+  const onImport = async (file: File) => {
     try {
-      const image = await decode(file);
-      setMap({ name: file.name, blob: file, image });
-      setGrid({ ...DEFAULT_GRID });
-      setMode('pan');
-      setError('');
-    } catch {
-      setError('That file could not be loaded as an image.');
+      const s = parseScenario(await file.text());
+      store.replace(s);
+      setImportStatus(`Opened “${s.name}”.`);
+      go('combat');
+    } catch (e) {
+      setImportStatus(e instanceof Error ? e.message : 'Could not open that file.');
     }
   };
 
-  const [pending, setPending] = useState<{ a: Point; b: Point } | null>(null);
-  const [squares, setSquares] = useState('1');
-
-  const onCalibrate = (a: Point, b: Point) => {
-    setSquares('1');
-    setPending({ a, b });
-  };
-
-  const applyCalibration = () => {
-    const n = parseFloat(squares);
-    if (!pending || !Number.isFinite(n) || n <= 0) return;
-    const cellSize = cellSizeFromPoints(pending.a, pending.b, n);
-    const off = offsetThroughPoint(pending.a, cellSize);
-    setGrid((g) => ({ ...g, cellSize, offsetX: off.x, offsetY: off.y }));
-    setPending(null);
-    setMode('pan');
-  };
-
-  const reset = async () => {
-    await clearMap().catch(() => {});
-    setMap(null);
-    setMode('pan');
-  };
+  const onGridChange = (patch: Partial<GridConfig>) => store.update((s) => ({ ...s, grid: { ...s.grid, ...patch } }));
 
   return (
     <div className="app">
       <header className="top">
-        <h1>Battlegrounds — Map setup</h1>
-        {map && <span className="hint">{map.name}</span>}
+        <h1>Battlegrounds</h1>
+        <nav className="tabs" aria-label="Pages">
+          <button className={page === 'setup' ? 'on' : ''} aria-current={page === 'setup' ? 'page' : undefined} onClick={() => go('setup')}>
+            1. Map &amp; grid
+          </button>
+          <button className={page === 'combat' ? 'on' : ''} aria-current={page === 'combat' ? 'page' : undefined}
+            disabled={!scenario} title={scenario ? undefined : 'Upload a map first'} onClick={() => go('combat')}>
+            2. Combat
+          </button>
+        </nav>
+        <span className="hint grow-right">{scenario?.name}</span>
       </header>
-      <div className="main">
-        {!ready ? null : !map ? (
-          <div className="stage" style={{ display: 'flex' }}>
-            <MapUploader onFile={onFile} />
-            {error && <p role="alert">{error}</p>}
-          </div>
-        ) : (
-          <>
-            <div className="stage">
-              <MapViewport
-                image={map.image}
-                grid={grid}
-                mode={mode}
-                onGridChange={(p) => setGrid((g) => ({ ...g, ...p }))}
-                onCalibrationPoints={onCalibrate}
-                apiRef={api}
-              />
-              {pending && (
-                <form
-                  className="cal-dialog"
-                  onSubmit={(e) => { e.preventDefault(); applyCalibration(); }}
-                >
-                  <label>
-                    Grid squares between the two points
-                    <input type="number" min={0.5} step={0.5} autoFocus value={squares}
-                      aria-label="Squares between points"
-                      onChange={(e) => setSquares(e.target.value)} />
-                  </label>
-                  <div className="row">
-                    <button type="submit" className="primary">Apply</button>
-                    <button type="button" onClick={() => setPending(null)}>Cancel</button>
-                  </div>
-                </form>
-              )}
-            </div>
-            <GridControls
-              grid={grid}
-              mode={mode}
-              onMode={setMode}
-              onChange={(p) => setGrid((g) => ({ ...g, ...p }))}
-              onFit={() => api.current?.fit()}
-              onZoom={(f) => api.current?.zoomBy(f)}
-              onReset={reset}
-              imageSize={{ w: map.image.naturalWidth, h: map.image.naturalHeight }}
-            />
-          </>
-        )}
-      </div>
+      {page === 'combat' && scenario && image ? (
+        <CombatPage image={image} scenario={scenario} store={store} onImport={onImport} importStatus={importStatus} />
+      ) : page === 'combat' ? null : (
+        <>
+          <SetupPage
+            image={scenario ? image : null}
+            grid={scenario?.grid ?? null}
+            hasTokens={!!scenario && (scenario.tokens.length > 0 || scenario.templates.length > 0)}
+            onGridChange={onGridChange}
+            onFile={onFile}
+            onImport={onImport}
+            onReset={() => store.clear()}
+            onContinue={() => go('combat')}
+          />
+          {!scenario && importStatus && <p className="toast" role="alert">{importStatus}</p>}
+        </>
+      )}
     </div>
   );
 }

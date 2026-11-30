@@ -1,22 +1,34 @@
-import { get, set, del } from 'idb-keyval';
-import type { GridConfig } from '../types';
+import { del, get, set } from 'idb-keyval';
+import { DEFAULT_GRID, type GridConfig, type Scenario } from '../types';
+import { newScenario } from './scenario';
 
-const KEY = 'battlegrounds:current-map';
+const KEY = 'battlegrounds:scenario';
+/** Page-1 format: a single map with its grid. */
+const LEGACY_KEY = 'battlegrounds:current-map';
 
-export interface SavedMap {
-  name: string;
-  blob: Blob;
-  grid: GridConfig;
+export async function loadScenario(): Promise<Scenario | undefined> {
+  const s = await get<Scenario>(KEY);
+  if (s) {
+    return {
+      ...s,
+      grid: { ...DEFAULT_GRID, ...s.grid },
+      tokens: s.tokens ?? [],
+      templates: s.templates ?? [],
+      rulerRule: s.rulerRule ?? '5-5-5',
+    };
+  }
+  const legacy = await get<{ name: string; blob: Blob; grid: GridConfig }>(LEGACY_KEY);
+  if (!legacy) return undefined;
+  const migrated = newScenario(legacy.name, legacy.blob, { ...DEFAULT_GRID, ...legacy.grid });
+  await set(KEY, migrated);
+  await del(LEGACY_KEY);
+  return migrated;
 }
 
-export async function saveMap(m: SavedMap): Promise<void> {
-  await set(KEY, m);
+export async function saveScenario(s: Scenario): Promise<void> {
+  await set(KEY, s);
 }
 
-export async function loadMap(): Promise<SavedMap | undefined> {
-  return get<SavedMap>(KEY);
-}
-
-export async function clearMap(): Promise<void> {
+export async function clearScenario(): Promise<void> {
   await del(KEY);
 }

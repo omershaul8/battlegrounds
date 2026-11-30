@@ -1,0 +1,267 @@
+import { useRef, useState } from 'react';
+import type { RulerRule, Scenario, Template, TemplateKind, Token, TokenSize } from '../../types';
+import type { Selection, TemplateDraft, Tool } from './CombatCanvas';
+import type { ScenarioStore } from '../../hooks/useScenario';
+import { SIZE_NAMES, TEMPLATE_NAMES, freeSpotNear, newToken, resetTrail, tokensInCells } from '../../lib/scenario';
+import { pathDistanceFt } from '../../lib/distance';
+import { cellsInTemplate } from '../../lib/templates';
+
+export const PALETTE = [
+  { color: '#2f6fed', name: 'Party' },
+  { color: '#2fa84f', name: 'Ally' },
+  { color: '#d93a3a', name: 'Enemy' },
+  { color: '#e0a526', name: 'Neutral' },
+  { color: '#8e4fd6', name: 'Summon' },
+  { color: '#6b7280', name: 'Object' },
+];
+
+export const AREA_COLORS = ['#ff7a1a', '#3fa7ff', '#a855f7', '#22c55e', '#f43f5e'];
+
+interface Props {
+  scenario: Scenario;
+  store: ScenarioStore;
+  tool: Tool;
+  selection: Selection;
+  onSelect: (s: Selection) => void;
+  draft: TemplateDraft;
+  onDraft: (d: TemplateDraft) => void;
+  centerCell: () => { x: number; y: number };
+  onExport: () => void;
+  onCopy: () => void;
+  onImport: (file: File) => void;
+  status: string;
+}
+
+function readPortrait(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const max = 256;
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k);
+      c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/webp', 0.85));
+    };
+    img.onerror = () => reject(new Error('Could not read that image.'));
+    img.src = url;
+  });
+}
+
+export default function CombatSidebar(p: Props) {
+  const { scenario, store, tool, selection, onSelect, draft, onDraft } = p;
+  const [name, setName] = useState('');
+  const [color, setColor] = useState(PALETTE[0].color);
+  const [size, setSize] = useState<TokenSize>(1);
+  const portraitInput = useRef<HTMLInputElement>(null);
+  const importInput = useRef<HTMLInputElement>(null);
+  const rule = scenario.rulerRule;
+
+  const token = selection?.kind === 'token' ? scenario.tokens.find((t) => t.id === selection.id) : undefined;
+  const template = selection?.kind === 'template' ? scenario.templates.find((t) => t.id === selection.id) : undefined;
+
+  const editToken = (patch: Partial<Token>) =>
+    token && store.update((s) => ({ ...s, tokens: s.tokens.map((t) => (t.id === token.id ? { ...t, ...patch } : t)) }));
+  const changeToken = (patch: Partial<Token>) =>
+    token && store.change((s) => ({ ...s, tokens: s.tokens.map((t) => (t.id === token.id ? { ...t, ...patch } : t)) }));
+  const changeTemplate = (patch: Partial<Template>) =>
+    template && store.change((s) => ({ ...s, templates: s.templates.map((t) => (t.id === template.id ? { ...t, ...patch } : t)) }));
+
+  const addToken = () => {
+    const paletteName = PALETTE.find((x) => x.color === color)?.name ?? 'Token';
+    const count = scenario.tokens.filter((t) => t.color === color).length + 1;
+    const finalName = name.trim() || `${paletteName} ${count}`;
+    const spot = freeSpotNear(scenario.tokens, p.centerCell(), size);
+    const t = newToken({ name: finalName, color, size, x: spot.x, y: spot.y });
+    store.change((s) => ({ ...s, tokens: [...s.tokens, t] }));
+    onSelect({ kind: 'token', id: t.id });
+    setName('');
+  };
+
+  const affected = template ? tokensInCells(scenario.tokens, cellsInTemplate(template)) : [];
+  const showDraft = tool === 'template' || template;
+  const areaKind = template?.kind ?? draft.kind;
+  const areaSize = template?.sizeFt ?? draft.sizeFt;
+  const areaColor = template?.color ?? draft.color;
+  const setArea = (patch: Partial<TemplateDraft>) => (template ? changeTemplate(patch) : onDraft({ ...draft, ...patch }));
+  const trackEdit = { onFocus: store.checkpoint, onBlur: store.settle };
+
+  return (
+    <aside className="panel">
+      <section>
+        <h2>Add token</h2>
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); addToken(); }}>
+          <input id="new-token-name" placeholder="Name, e.g. Goblin archer" value={name} onChange={(e) => setName(e.target.value)} aria-label="New token name" />
+          <div className="swatches" role="radiogroup" aria-label="Token side">
+            {PALETTE.map((x) => (
+              <button type="button" key={x.color} role="radio" aria-checked={color === x.color} title={x.name}
+                className={`swatch${color === x.color ? ' on' : ''}`} style={{ background: x.color }} onClick={() => setColor(x.color)}>
+                <span className="sr">{x.name}</span>
+              </button>
+            ))}
+          </div>
+          <div className="row">
+            <select id="new-token-size" aria-label="New token size" value={size} onChange={(e) => setSize(Number(e.target.value) as TokenSize)}>
+              {([1, 2, 3, 4] as TokenSize[]).map((n) => <option key={n} value={n}>{SIZE_NAMES[n]}</option>)}
+            </select>
+            <button type="submit" className="primary">Add</button>
+          </div>
+        </form>
+      </section>
+
+      {token && (
+        <section className="card">
+          <h2>Selected token</h2>
+          <label>Name
+            <input id="token-name" value={token.name} {...trackEdit} onChange={(e) => editToken({ name: e.target.value })} />
+          </label>
+          <div className="row">
+            <label>Label
+              <input id="token-label" maxLength={3} placeholder="auto" value={token.label} {...trackEdit} onChange={(e) => editToken({ label: e.target.value })} />
+            </label>
+            <label>Color
+              <input id="token-color" type="color" value={token.color} onChange={(e) => changeToken({ color: e.target.value })} />
+            </label>
+          </div>
+          <label>Size
+            <select id="token-size" value={token.size} onChange={(e) => changeToken({ size: Number(e.target.value) as TokenSize })}>
+              {([1, 2, 3, 4] as TokenSize[]).map((n) => <option key={n} value={n}>{SIZE_NAMES[n]}</option>)}
+            </select>
+          </label>
+          <div className="row">
+            <button onClick={() => portraitInput.current?.click()}>{token.image ? 'Change picture' : 'Add picture'}</button>
+            {token.image && <button onClick={() => changeToken({ image: undefined })}>Remove picture</button>}
+          </div>
+          <input ref={portraitInput} type="file" accept="image/*" hidden
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) changeToken({ image: await readPortrait(f) });
+            }} />
+          <p className="stat">Moved this turn: <strong>{pathDistanceFt(token.trail, rule)} ft</strong></p>
+          <div className="row">
+            <button onClick={() => store.change((s) => ({ ...s, tokens: s.tokens.map((t) => (t.id === token.id ? resetTrail(t) : t)) }))}>Clear trail</button>
+            <button onClick={() => {
+              const spot = freeSpotNear(scenario.tokens, { x: token.x + token.size, y: token.y }, token.size);
+              const copy = { ...newToken({ ...token, x: spot.x, y: spot.y }), image: token.image, label: token.label, name: `${token.name} copy` };
+              store.change((s) => ({ ...s, tokens: [...s.tokens, copy] }));
+              onSelect({ kind: 'token', id: copy.id });
+            }}>Duplicate</button>
+          </div>
+          <button className="danger" onClick={() => { store.change((s) => ({ ...s, tokens: s.tokens.filter((t) => t.id !== token.id) })); onSelect(null); }}>
+            Delete token
+          </button>
+        </section>
+      )}
+
+      {showDraft && (
+        <section className="card">
+          <h2>{template ? 'Selected area' : 'New area'}</h2>
+          <label>Shape
+            <select id="area-kind" value={areaKind} onChange={(e) => setArea({ kind: e.target.value as TemplateKind })}>
+              {(Object.keys(TEMPLATE_NAMES) as TemplateKind[]).map((k) => <option key={k} value={k}>{TEMPLATE_NAMES[k]}</option>)}
+            </select>
+          </label>
+          <label>Size (ft)
+            <input id="area-size" type="number" min={5} step={5} value={areaSize}
+              onChange={(e) => { const n = parseFloat(e.target.value); if (n >= 5) setArea({ sizeFt: n }); }} />
+          </label>
+          <div className="swatches" aria-label="Area color">
+            {AREA_COLORS.map((c) => (
+              <button type="button" key={c} className={`swatch${areaColor === c ? ' on' : ''}`} style={{ background: c }}
+                aria-label={`Area color ${c}`} onClick={() => setArea({ color: c })} />
+            ))}
+          </div>
+          {template ? (
+            <>
+              <p className="stat">
+                Creatures inside: {affected.length ? <strong>{affected.map((t) => t.name).join(', ')}</strong> : 'none'}
+              </p>
+              <p className="hint">Drag the area to move it, or the colored handle to aim it. Hold Shift for free rotation.</p>
+              <button className="danger" onClick={() => { store.change((s) => ({ ...s, templates: s.templates.filter((t) => t.id !== template.id) })); onSelect(null); }}>
+                Delete area
+              </button>
+            </>
+          ) : (
+            <p className="hint">Click a grid corner, edge or square center on the map, then drag to aim. Hold Shift for free rotation.</p>
+          )}
+        </section>
+      )}
+
+      <section>
+        <h2>Tokens ({scenario.tokens.length})</h2>
+        {scenario.tokens.length === 0 ? (
+          <p className="hint">No tokens yet. Add the party and the monsters above, then drag them on the map.</p>
+        ) : (
+          <ul className="token-list">
+            {scenario.tokens.map((t) => {
+              const ft = pathDistanceFt(t.trail, rule);
+              return (
+                <li key={t.id}>
+                  <button className={selection?.kind === 'token' && selection.id === t.id ? 'on' : ''} onClick={() => onSelect({ kind: 'token', id: t.id })}>
+                    <span className="dot" style={{ background: t.color }} />
+                    <span className="grow">{t.name}</span>
+                    {ft > 0 && <span className="ft">{ft} ft</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <button disabled={!scenario.tokens.some((t) => t.trail.length > 1)}
+          onClick={() => store.change((s) => ({ ...s, tokens: s.tokens.map(resetTrail) }))}>
+          New round: clear all trails
+        </button>
+      </section>
+
+      {scenario.templates.length > 0 && (
+        <section>
+          <h2>Areas ({scenario.templates.length})</h2>
+          <ul className="token-list">
+            {scenario.templates.map((t) => (
+              <li key={t.id}>
+                <button className={selection?.kind === 'template' && selection.id === t.id ? 'on' : ''} onClick={() => onSelect({ kind: 'template', id: t.id })}>
+                  <span className="dot square" style={{ background: t.color }} />
+                  <span className="grow">{t.sizeFt} ft {t.kind}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section>
+        <h2>Measuring</h2>
+        <div className="seg" role="radiogroup" aria-label="Diagonal rule">
+          {(['5-5-5', '5-10-5'] as RulerRule[]).map((r) => (
+            <button key={r} role="radio" aria-checked={rule === r} className={rule === r ? 'active' : ''}
+              onClick={() => store.update((s) => ({ ...s, rulerRule: r }))}>
+              {r === '5-5-5' ? 'Diagonals 5 ft' : 'Diagonals 5/10 ft'}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <h2>Scenario</h2>
+        <label>Name
+          <input id="scenario-name" value={scenario.name} onChange={(e) => store.update((s) => ({ ...s, name: e.target.value }))} />
+        </label>
+        <div className="row">
+          <button onClick={p.onExport}>Save file</button>
+          <button onClick={p.onCopy}>Copy JSON</button>
+        </div>
+        <button onClick={() => importInput.current?.click()}>Open file…</button>
+        <input ref={importInput} type="file" accept=".json,application/json" hidden data-testid="combat-import"
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) p.onImport(f); }} />
+        {p.status && <p className="hint" role="status">{p.status}</p>}
+        <p className="hint">Changes save automatically in this browser.</p>
+      </section>
+    </aside>
+  );
+}
+
+
