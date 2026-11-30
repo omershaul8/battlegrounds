@@ -60,13 +60,21 @@ export default function App() {
     }
   };
 
+  const [pending, setPending] = useState<{ a: Point; b: Point } | null>(null);
+  const [squares, setSquares] = useState('1');
+
   const onCalibrate = (a: Point, b: Point) => {
-    const raw = window.prompt('How many grid squares are between the two points you clicked?', '1');
-    const squares = raw ? parseFloat(raw) : NaN;
-    if (!Number.isFinite(squares) || squares <= 0) return;
-    const cellSize = cellSizeFromPoints(a, b, squares);
-    const off = offsetThroughPoint(a, cellSize);
+    setSquares('1');
+    setPending({ a, b });
+  };
+
+  const applyCalibration = () => {
+    const n = parseFloat(squares);
+    if (!pending || !Number.isFinite(n) || n <= 0) return;
+    const cellSize = cellSizeFromPoints(pending.a, pending.b, n);
+    const off = offsetThroughPoint(pending.a, cellSize);
     setGrid((g) => ({ ...g, cellSize, offsetX: off.x, offsetY: off.y }));
+    setPending(null);
     setMode('pan');
   };
 
@@ -99,6 +107,23 @@ export default function App() {
                 onCalibrationPoints={onCalibrate}
                 apiRef={api}
               />
+              {pending && (
+                <form
+                  className="cal-dialog"
+                  onSubmit={(e) => { e.preventDefault(); applyCalibration(); }}
+                >
+                  <label>
+                    Grid squares between the two points
+                    <input type="number" min={0.5} step={0.5} autoFocus value={squares}
+                      aria-label="Squares between points"
+                      onChange={(e) => setSquares(e.target.value)} />
+                  </label>
+                  <div className="row">
+                    <button type="submit" className="primary">Apply</button>
+                    <button type="button" onClick={() => setPending(null)}>Cancel</button>
+                  </div>
+                </form>
+              )}
             </div>
             <GridControls
               grid={grid}
