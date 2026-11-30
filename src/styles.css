@@ -1,0 +1,24 @@
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { font-family: system-ui, sans-serif; background: #15171c; color: #e8e8ec; }
+.app { display: flex; flex-direction: column; height: 100%; }
+header.top { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: #1e2128; border-bottom: 1px solid #2c303a; }
+header.top h1 { font-size: 18px; margin: 0; flex: 1; }
+.main { flex: 1; display: flex; min-height: 0; }
+.stage { flex: 1; position: relative; min-width: 0; }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.panel { width: 280px; padding: 16px; background: #1e2128; border-left: 1px solid #2c303a; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.panel label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.panel .row { display: flex; gap: 8px; }
+.panel .row > * { flex: 1; }
+.panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #9aa0ad; margin: 0; }
+input[type=number], input[type=color] { width: 100%; padding: 6px; background: #12141a; color: inherit; border: 1px solid #333844; border-radius: 4px; }
+button { padding: 7px 10px; background: #343a4a; color: inherit; border: 1px solid #454c60; border-radius: 4px; cursor: pointer; }
+button:hover { background: #3f4659; }
+button.active { background: #2f6fed; border-color: #5b90f5; }
+button.primary { background: #2f6fed; border-color: #5b90f5; }
+button:disabled { opacity: .5; cursor: default; }
+.hint { font-size: 12px; color: #9aa0ad; line-height: 1.4; }
+.drop { flex: 1; display: flex; align-items: center; justify-content: center; margin: 24px; border: 2px dashed #454c60; border-radius: 12px; text-align: center; padding: 24px; }
+.drop.over { border-color: #5b90f5; background: #1b2233; }
+@media (max-width: 700px) { .main { flex-direction: column; } .panel { width: auto; max-height: 45%; border-left: 0; border-top: 1px solid #2c303a; } }
