@@ -7,6 +7,8 @@ import { countDiagonals, pathDistanceFt } from '../../lib/distance';
 import { cellsInTemplate } from '../../lib/templates';
 import { getIcon } from '../../lib/tokenIcons';
 import IconPicker, { TokenGlyph } from './IconPicker';
+import ConditionEditor from './ConditionEditor';
+import { describe as describeCondition } from '../../lib/conditions';
 
 export const PALETTE = [
   { color: '#2f6fed', name: 'Party' },
@@ -143,6 +145,10 @@ export default function CombatSidebar(p: Props) {
             <span>Shape</span>
             <IconPicker id="token-icon" value={token.icon} color={token.color} onChange={(i) => changeToken({ icon: i })} />
           </div>
+          <div className="field">
+            <span>Conditions</span>
+            <ConditionEditor value={token.conditions} onChange={(conditions) => changeToken({ conditions })} />
+          </div>
           <label>Size
             <select id="token-size" value={token.size} onChange={(e) => changeToken({ size: Number(e.target.value) as TokenSize })}>
               {([1, 2, 3, 4] as TokenSize[]).map((n) => <option key={n} value={n}>{SIZE_NAMES[n]}</option>)}
@@ -168,7 +174,7 @@ export default function CombatSidebar(p: Props) {
             <button onClick={() => store.change((s) => ({ ...s, tokens: s.tokens.map((t) => (t.id === token.id ? resetTrail(t) : t)) }))}>Clear trail</button>
             <button onClick={() => {
               const spot = freeSpotNear(scenario.tokens, { x: token.x + token.size, y: token.y }, token.size);
-              const copy = { ...newToken({ ...token, x: spot.x, y: spot.y }), image: token.image, label: token.label, name: `${token.name} copy` };
+              const copy = { ...newToken({ ...token, x: spot.x, y: spot.y }), image: token.image, label: token.label, conditions: token.conditions, name: `${token.name} copy` };
               store.change((s) => ({ ...s, tokens: [...s.tokens, copy] }));
               onSelect({ kind: 'token', id: copy.id });
             }}>Duplicate</button>
@@ -226,6 +232,14 @@ export default function CombatSidebar(p: Props) {
                   <button className={selection?.kind === 'token' && selection.id === t.id ? 'on' : ''} onClick={() => onSelect({ kind: 'token', id: t.id })}>
                     <TokenGlyph icon={t.icon} color={t.color} size={20} />
                     <span className="grow">{t.name}</span>
+                    {!!t.conditions?.length && (
+                      <span className="cond-dots" title={t.conditions.map((c) => describeCondition(c).label).join(', ')}>
+                        {t.conditions.slice(0, 4).map((c) => (
+                          <span key={c.id} className="dot" style={{ background: describeCondition(c).color }} />
+                        ))}
+                        {t.conditions.length > 4 && <span className="more">+{t.conditions.length - 4}</span>}
+                      </span>
+                    )}
                     {ft > 0 && <span className="ft">{ft} ft</span>}
                   </button>
                 </li>

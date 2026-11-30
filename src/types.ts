@@ -42,6 +42,8 @@ export interface Token {
   image?: string;
   /** Optional creature silhouette id from TOKEN_ICONS. */
   icon?: string;
+  /** Active status conditions, in the order they were added. */
+  conditions?: TokenCondition[];
   size: TokenSize;
   /** Top-left square of the footprint. */
   x: number;
@@ -50,6 +52,17 @@ export interface Token {
   start: Cell;
   /** Top-left positions visited this turn, starting with `start`. */
   trail: Cell[];
+}
+
+/**
+ * A condition on a token. `id` is a catalog id (see CONDITIONS) or starts with "custom:".
+ * `level` is used by Exhaustion (1–6); `name` and `color` by custom conditions.
+ */
+export interface TokenCondition {
+  id: string;
+  level?: number;
+  name?: string;
+  color?: string;
 }
 
 export type TemplateKind = 'circle' | 'cone' | 'line' | 'cube';

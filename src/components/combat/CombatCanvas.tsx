@@ -6,6 +6,7 @@ import { cellsInTemplate, cubeSigns, handlePoint, templateDir } from '../../lib/
 import { gridDistanceFt, pathDistanceFt, stepPathLimited } from '../../lib/distance';
 import { initials, moveToken, uid } from '../../lib/scenario';
 import { getIcon } from '../../lib/tokenIcons';
+import { describe as describeCondition, type ConditionView } from '../../lib/conditions';
 import { contrastText, drawGrid, drawMap, drawTag, prepareCanvas } from '../../lib/draw';
 import { useViewport } from '../../hooks/useViewport';
 import type { ScenarioStore } from '../../hooks/useScenario';
@@ -52,6 +53,73 @@ type Drag =
 
 const HANDLE_R = 7;
 
+const conditionPaths = new Map<string, Path2D>();
+function cachedPath(d: string): Path2D {
+  let p = conditionPaths.get(d);
+  if (!p) {
+    p = new Path2D(d);
+    conditionPaths.set(d, p);
+  }
+  return p;
+}
+
+/** One round condition badge: colored disc with an icon, or with text (exhaustion level, custom initial). */
+function drawBadge(ctx: CanvasRenderingContext2D, v: ConditionView | { label: string; color: string; text: string }, x: number, y: number, br: number) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, br, 0, Math.PI * 2);
+  ctx.fillStyle = v.color;
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#111';
+  ctx.stroke();
+  const fg = contrastText(v.color);
+  if ('path' in v && v.path) {
+    const s = br * 1.45;
+    ctx.translate(x - s / 2, y - s / 2);
+    ctx.scale(s / 512, s / 512);
+    ctx.fillStyle = fg;
+    ctx.fill(cachedPath(v.path));
+  } else if (v.text) {
+    ctx.fillStyle = fg;
+    ctx.font = `800 ${br * (v.text.length > 1 ? 0.9 : 1.2)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(v.text, x, y + 0.5);
+  }
+  ctx.restore();
+}
+
+/** List of a token's conditions next to it, kept inside the canvas. */
+function drawConditionPopup(ctx: CanvasRenderingContext2D, views: ConditionView[], cx: number, cy: number, r: number, w: number, h: number) {
+  ctx.save();
+  ctx.font = '600 12px system-ui, sans-serif';
+  const rowH = 20;
+  const pad = 8;
+  const width = Math.max(...views.map((v) => ctx.measureText(v.label).width)) + pad * 2 + 22;
+  const height = views.length * rowH + pad * 2 - 4;
+  let x = cx + r + 12;
+  if (x + width > w - 4) x = cx - r - 12 - width;
+  const y = Math.min(Math.max(4, cy - r), h - height - 4);
+  ctx.fillStyle = 'rgba(12, 14, 20, 0.92)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x, y, width, height, 6);
+  ctx.fill();
+  ctx.stroke();
+  views.forEach((v, i) => {
+    const ry = y + pad + i * rowH + 6;
+    drawBadge(ctx, v, x + pad + 7, ry, 8);
+    ctx.fillStyle = '#fff';
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(v.label, x + pad + 20, ry + 0.5);
+  });
+  ctx.restore();
+}
+
 const iconPaths = new Map<string, Path2D>();
 function iconPath(id: string): Path2D | undefined {
   const icon = getIcon(id);
@@ -95,6 +163,7 @@ export default function CombatCanvas(props: Props) {
   const grid = scenario.grid;
   const [newTpl, setNewTpl] = useState<Template | null>(null);
   const [hoverCursor, setHoverCursor] = useState<string | null>(null);
+  const [hoverToken, setHoverToken] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
   const imgCache = useRef(new Map<string, HTMLImageElement>());
   const [imgTick, setImgTick] = useState(0);
@@ -274,7 +343,7 @@ export default function CombatCanvas(props: Props) {
       ctx.restore();
       if (t.label && (t.icon || t.image)) {
         const br = Math.max(8, Math.min(r * 0.38, 14));
-        const bx = c.x + r * 0.72;
+        const bx = c.x - r * 0.72;
         const by = c.y - r * 0.72;
         ctx.save();
         ctx.beginPath();
@@ -291,8 +360,26 @@ export default function CombatCanvas(props: Props) {
         ctx.fillText(t.label, bx, by + 0.5);
         ctx.restore();
       }
+      // Condition badges run clockwise around the rim from the top; overflow collapses into "+N".
+      const conds = t.conditions ?? [];
+      const br = Math.max(7, Math.min(r * 0.3, 13));
+      if (conds.length) {
+        const step = (2 * br + 2) / r;
+        const fit = Math.max(3, Math.floor((Math.PI * 0.85) / step) + 1);
+        const shown = conds.length > fit ? conds.slice(0, fit - 1) : conds;
+        shown.forEach((k, i) => {
+          const a = -Math.PI / 2 + i * step;
+          drawBadge(ctx, describeCondition(k), c.x + Math.cos(a) * r, c.y + Math.sin(a) * r, br);
+        });
+        if (shown.length < conds.length) {
+          const a = -Math.PI / 2 + shown.length * step;
+          drawBadge(ctx, { label: '', color: '#1f2937', text: `+${conds.length - shown.length}` }, c.x + Math.cos(a) * r, c.y + Math.sin(a) * r, br);
+        }
+      }
       if (cs >= 18) tags.push([t.name, c.x, c.y + r + 12]);
-      if (t.trail.length > 1) tags.push([`${pathDistanceFt(t.trail, scenario.rulerRule)} ft`, c.x, c.y - r - 12, '700 12px system-ui, sans-serif']);
+      if (t.trail.length > 1) {
+        tags.push([`${pathDistanceFt(t.trail, scenario.rulerRule)} ft`, c.x, c.y - r - (conds.length ? br + 12 : 12), '700 12px system-ui, sans-serif']);
+      }
     }
     for (const [text, x, y, font] of tags) drawTag(ctx, text, x, y, font);
 
@@ -330,7 +417,15 @@ export default function CombatCanvas(props: Props) {
       ctx.restore();
       drawTag(ctx, `${gridDistanceFt(ruler.a, ruler.b, scenario.rulerRule, scenario.diagonalLimit)} ft`, b.x, b.y - 20, '700 14px system-ui, sans-serif');
     }
-  }, [image, view, grid, size, scenario, selection, tplCells, newTpl, newTplCells, ruler, imgTick]);
+
+    // Condition names for the hovered token, or else the selected one.
+    const popupId = hoverToken ?? (sel?.kind === 'token' ? sel.id : null);
+    const pt = popupId ? scenario.tokens.find((t) => t.id === popupId) : undefined;
+    if (pt?.conditions?.length) {
+      const c = toScreen({ x: pt.x + pt.size / 2, y: pt.y + pt.size / 2 });
+      drawConditionPopup(ctx, pt.conditions.map(describeCondition), c.x, c.y, ((pt.size * cs) / 2) * 0.88, size.w, size.h);
+    }
+  }, [image, view, grid, size, scenario, selection, tplCells, newTpl, newTplCells, ruler, imgTick, hoverToken]);
 
   // ---------- interaction ----------
   const local = (e: { clientX: number; clientY: number }): Point => {
@@ -434,12 +529,12 @@ export default function CombatCanvas(props: Props) {
     const p = local(e);
     const d = drag.current;
     if (!d) {
-      if (tool === 'select') {
-        const g = toGrid(p);
-        setHoverCursor(handleAt(p) ? 'pointer' : tokenAt(g) || templateAt(g) ? 'move' : null);
-      }
+      const g = toGrid(p);
+      setHoverToken(tokenAt(g)?.id ?? null);
+      if (tool === 'select') setHoverCursor(handleAt(p) ? 'pointer' : tokenAt(g) || templateAt(g) ? 'move' : null);
       return;
     }
+    if (hoverToken) setHoverToken(null);
     const g = toGrid(p);
     switch (d.kind) {
       case 'pan': {
@@ -507,6 +602,7 @@ export default function CombatCanvas(props: Props) {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onPointerLeave={() => setHoverToken(null)}
       onContextMenu={(e) => e.preventDefault()}
     />
   );
