@@ -1,5 +1,5 @@
 import { del, get, set } from 'idb-keyval';
-import { DEFAULT_GRID, type GridConfig, type Scenario } from '../types';
+import { DEFAULT_DIAGONAL_LIMIT, DEFAULT_GRID, type GridConfig, type Scenario } from '../types';
 import { newScenario } from './scenario';
 
 const KEY = 'battlegrounds:scenario';
@@ -15,6 +15,7 @@ export async function loadScenario(): Promise<Scenario | undefined> {
       tokens: s.tokens ?? [],
       templates: s.templates ?? [],
       rulerRule: s.rulerRule ?? '5-5-5',
+      diagonalLimit: s.diagonalLimit === undefined ? DEFAULT_DIAGONAL_LIMIT : s.diagonalLimit,
     };
   }
   const legacy = await get<{ name: string; blob: Blob; grid: GridConfig }>(LEGACY_KEY);

@@ -87,3 +87,4 @@ kbd { font: 11px ui-monospace, monospace; opacity: .7; margin-left: 4px; }
 .icon-opt.on { border-color: var(--gold); background: var(--surface-2); }
 .panel .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .credit a { color: inherit; }
+.panel label.check { flex-direction: row; align-items: center; gap: 8px; }

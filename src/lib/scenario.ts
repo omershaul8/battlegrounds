@@ -1,5 +1,5 @@
-import type { Cell, GridConfig, Scenario, Template, Token, TokenSize } from '../types';
-import { stepPath } from './distance';
+import { DEFAULT_DIAGONAL_LIMIT, type Cell, type GridConfig, type Scenario, type Template, type Token, type TokenSize } from '../types';
+import { countDiagonals, stepPathLimited } from './distance';
 
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10);
@@ -13,6 +13,7 @@ export function newScenario(mapName: string, blob: Blob, grid: GridConfig): Scen
     tokens: [],
     templates: [],
     rulerRule: '5-5-5',
+    diagonalLimit: DEFAULT_DIAGONAL_LIMIT,
   };
 }
 
@@ -31,11 +32,16 @@ export function newToken(p: { name: string; color: string; size: TokenSize; x: n
   };
 }
 
-/** Move a token, extending its trail square by square. Stepping back onto the trail shortens it. */
-export function moveToken(t: Token, x: number, y: number): Token {
+/**
+ * Move a token, extending its trail square by square. Stepping back onto the trail shortens it.
+ * `diagonalLimit` caps diagonal steps over the whole turn (null = no limit); once used up,
+ * the token walks around in an L shape.
+ */
+export function moveToken(t: Token, x: number, y: number, diagonalLimit: number | null = null): Token {
   if (x === t.x && y === t.y) return t;
   let trail = t.trail.length ? [...t.trail] : [{ x: t.x, y: t.y }];
-  for (const c of stepPath({ x: t.x, y: t.y }, { x, y })) {
+  const left = diagonalLimit === null ? null : Math.max(0, diagonalLimit - countDiagonals(trail));
+  for (const c of stepPathLimited({ x: t.x, y: t.y }, { x, y }, left)) {
     const i = trail.findIndex((p) => p.x === c.x && p.y === c.y);
     if (i >= 0) trail = trail.slice(0, i + 1);
     else trail.push(c);

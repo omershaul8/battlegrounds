@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
-import type { RulerRule, Scenario, Template, TemplateKind, Token, TokenSize } from '../../types';
+import { DEFAULT_DIAGONAL_LIMIT, type RulerRule, type Scenario, type Template, type TemplateKind, type Token, type TokenSize } from '../../types';
 import type { Selection, TemplateDraft, Tool } from './CombatCanvas';
 import type { ScenarioStore } from '../../hooks/useScenario';
 import { SIZE_NAMES, TEMPLATE_NAMES, freeSpotNear, newToken, resetTrail, tokensInCells } from '../../lib/scenario';
-import { pathDistanceFt } from '../../lib/distance';
+import { countDiagonals, pathDistanceFt } from '../../lib/distance';
 import { cellsInTemplate } from '../../lib/templates';
 import { getIcon } from '../../lib/tokenIcons';
 import IconPicker, { TokenGlyph } from './IconPicker';
@@ -158,7 +158,12 @@ export default function CombatSidebar(p: Props) {
               e.target.value = '';
               if (f) changeToken({ image: await readPortrait(f) });
             }} />
-          <p className="stat">Moved this turn: <strong>{pathDistanceFt(token.trail, rule)} ft</strong></p>
+          <p className="stat">
+            Moved this turn: <strong>{pathDistanceFt(token.trail, rule)} ft</strong>
+            {scenario.diagonalLimit !== null && (
+              <span className="hint"> · diagonals {Math.min(countDiagonals(token.trail), scenario.diagonalLimit)}/{scenario.diagonalLimit}</span>
+            )}
+          </p>
           <div className="row">
             <button onClick={() => store.change((s) => ({ ...s, tokens: s.tokens.map((t) => (t.id === token.id ? resetTrail(t) : t)) }))}>Clear trail</button>
             <button onClick={() => {
@@ -260,6 +265,25 @@ export default function CombatSidebar(p: Props) {
             </button>
           ))}
         </div>
+        <label className="check">
+          <input id="limit-diagonals" type="checkbox" checked={scenario.diagonalLimit !== null}
+            onChange={(e) => store.update((s) => ({ ...s, diagonalLimit: e.target.checked ? DEFAULT_DIAGONAL_LIMIT : null }))} />
+          Limit diagonal steps per turn
+        </label>
+        {scenario.diagonalLimit !== null && (
+          <label>Diagonal steps allowed per turn
+            <input id="diagonal-limit" type="number" min={0} step={1} value={scenario.diagonalLimit}
+              onChange={(e) => {
+                const n = parseInt(e.target.value, 10);
+                if (Number.isFinite(n) && n >= 0) store.update((s) => ({ ...s, diagonalLimit: n }));
+              }} />
+          </label>
+        )}
+        <p className="hint">
+          {scenario.diagonalLimit === null
+            ? 'Tokens and the ruler move diagonally as often as they like.'
+            : `After ${scenario.diagonalLimit} diagonal step${scenario.diagonalLimit === 1 ? '' : 's'} in a turn, tokens and the ruler go around in an L shape instead.`}
+        </p>
       </section>
 
       <section>

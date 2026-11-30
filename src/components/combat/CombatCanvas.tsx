@@ -3,7 +3,7 @@ import type { Cell, Point, Scenario, Template, TemplateKind, Token, View } from 
 import { imageToScreen, screenToImage } from '../../lib/gridMath';
 import { cellAt, gridToImage, imageToGrid, snapAngle, snapHalf } from '../../lib/snap';
 import { cellsInTemplate, cubeSigns, handlePoint, templateDir } from '../../lib/templates';
-import { gridDistanceFt, pathDistanceFt, stepPath } from '../../lib/distance';
+import { gridDistanceFt, pathDistanceFt, stepPathLimited } from '../../lib/distance';
 import { initials, moveToken, uid } from '../../lib/scenario';
 import { getIcon } from '../../lib/tokenIcons';
 import { contrastText, drawGrid, drawMap, drawTag, prepareCanvas } from '../../lib/draw';
@@ -299,11 +299,11 @@ export default function CombatCanvas(props: Props) {
     // Ruler.
     if (ruler) {
       const half = 0.5;
-      const cells = [ruler.a, ...stepPath(ruler.a, ruler.b)];
+      const route = [ruler.a, ...stepPathLimited(ruler.a, ruler.b, scenario.diagonalLimit)];
       ctx.save();
       ctx.fillStyle = '#ffd84a';
       ctx.globalAlpha = 0.22;
-      for (const c of cells) {
+      for (const c of route) {
         const p = toScreen(c);
         ctx.fillRect(p.x, p.y, cs, cs);
       }
@@ -312,9 +312,14 @@ export default function CombatCanvas(props: Props) {
       const b = toScreen({ x: ruler.b.x + half, y: ruler.b.y + half });
       ctx.strokeStyle = '#ffd84a';
       ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      // Follow the walked route so an L-shaped detour is visible.
       ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
+      route.forEach((c, i) => {
+        const p = toScreen({ x: c.x + half, y: c.y + half });
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
       ctx.stroke();
       for (const p of [a, b]) {
         ctx.beginPath();
@@ -323,7 +328,7 @@ export default function CombatCanvas(props: Props) {
         ctx.fill();
       }
       ctx.restore();
-      drawTag(ctx, `${gridDistanceFt(ruler.a, ruler.b, scenario.rulerRule)} ft`, b.x, b.y - 20, '700 14px system-ui, sans-serif');
+      drawTag(ctx, `${gridDistanceFt(ruler.a, ruler.b, scenario.rulerRule, scenario.diagonalLimit)} ft`, b.x, b.y - 20, '700 14px system-ui, sans-serif');
     }
   }, [image, view, grid, size, scenario, selection, tplCells, newTpl, newTplCells, ruler, imgTick]);
 
@@ -447,7 +452,7 @@ export default function CombatCanvas(props: Props) {
       case 'token': {
         const x = Math.round(g.x - d.grab.x);
         const y = Math.round(g.y - d.grab.y);
-        store.update((s) => mapToken(s, d.id, (t) => moveToken(t, x, y)));
+        store.update((s) => mapToken(s, d.id, (t) => moveToken(t, x, y, s.diagonalLimit)));
         break;
       }
       case 'tplMove': {

@@ -1,5 +1,5 @@
 import type { Scenario } from '../types';
-import { DEFAULT_GRID } from '../types';
+import { DEFAULT_DIAGONAL_LIMIT, DEFAULT_GRID } from '../types';
 
 export interface ExportedScenario extends Omit<Scenario, 'map'> {
   app: 'battlegrounds';
@@ -37,6 +37,7 @@ export function exportScenario(s: Scenario, mapDataUrl: string): string {
     tokens: s.tokens,
     templates: s.templates,
     rulerRule: s.rulerRule,
+    diagonalLimit: s.diagonalLimit,
   };
   return JSON.stringify(out);
 }
@@ -59,5 +60,7 @@ export function parseScenario(text: string): Scenario {
     tokens: Array.isArray(d.tokens) ? d.tokens : [],
     templates: Array.isArray(d.templates) ? d.templates : [],
     rulerRule: d.rulerRule === '5-10-5' ? '5-10-5' : '5-5-5',
+    diagonalLimit:
+      d.diagonalLimit === null ? null : typeof d.diagonalLimit === 'number' && d.diagonalLimit >= 0 ? Math.floor(d.diagonalLimit) : DEFAULT_DIAGONAL_LIMIT,
   };
 }

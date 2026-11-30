@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gridDistanceFt, pathDistanceFt, stepPath } from './distance';
+import { countDiagonals, gridDistanceFt, pathDistanceFt, stepPath, stepPathLimited } from './distance';
 import { cellsInTemplate } from './templates';
 import { freeSpotNear, moveToken, newToken, tokensInCells } from './scenario';
 import { snapAngle, snapHalf, tokenTopLeftAt } from './snap';
@@ -17,6 +17,26 @@ describe('distance', () => {
     expect(gridDistanceFt({ x: 0, y: 0 }, { x: 4, y: 4 }, '5-10-5')).toBe(30);
     expect(gridDistanceFt({ x: 0, y: 0 }, { x: 3, y: 1 }, '5-10-5')).toBe(15);
     expect(gridDistanceFt({ x: 2, y: 2 }, { x: 2, y: 2 }, '5-10-5')).toBe(0);
+  });
+
+  it('limits diagonals in measured distance', () => {
+    // 3 diagonal squares away: 1 diagonal + 2 diagonals walked as 4 straight steps.
+    expect(gridDistanceFt({ x: 0, y: 0 }, { x: 3, y: 3 }, '5-5-5', 1)).toBe(25);
+    expect(gridDistanceFt({ x: 0, y: 0 }, { x: 3, y: 3 }, '5-5-5', 0)).toBe(30);
+    expect(gridDistanceFt({ x: 0, y: 0 }, { x: 3, y: 3 }, '5-5-5', null)).toBe(15);
+    expect(gridDistanceFt({ x: 0, y: 0 }, { x: 4, y: 1 }, '5-5-5', 1)).toBe(20);
+    // 5-10-5 with 2 allowed diagonals: 5 + 10 for diagonals, 2 straight + 2 more for the third.
+    expect(gridDistanceFt({ x: 0, y: 0 }, { x: 3, y: 3 }, '5-10-5', 2)).toBe(25);
+  });
+
+  it('walks an L shape once diagonals run out', () => {
+    expect(stepPathLimited({ x: 0, y: 0 }, { x: 2, y: 2 }, 1)).toEqual([
+      { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 2 },
+    ]);
+    expect(stepPathLimited({ x: 0, y: 0 }, { x: 2, y: 2 }, null)).toEqual(stepPath({ x: 0, y: 0 }, { x: 2, y: 2 }));
+    const path = [{ x: 0, y: 0 }, ...stepPathLimited({ x: 0, y: 0 }, { x: 5, y: 3 }, 1)];
+    expect(countDiagonals(path)).toBe(1);
+    expect(pathDistanceFt(path, '5-5-5')).toBe(gridDistanceFt({ x: 0, y: 0 }, { x: 5, y: 3 }, '5-5-5', 1));
   });
 
   it('steps diagonally first', () => {
@@ -84,6 +104,19 @@ describe('tokens', () => {
     expect(moveToken(t, 1, 0)).toBe(t);
   });
 
+  it('limits diagonals across the whole turn', () => {
+    let t = newToken({ name: 'A', color: '#00f', size: 1, x: 0, y: 0 });
+    t = moveToken(t, 1, 1, 1); // uses the one diagonal
+    t = moveToken(t, 2, 2, 1); // second drag in the same turn: must go around
+    expect(t.trail).toEqual([{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 2 }]);
+    expect(pathDistanceFt(t.trail, '5-5-5')).toBe(15);
+    // Stepping back frees the diagonal again.
+    t = moveToken(t, 0, 0, 1);
+    expect(t.trail).toEqual([{ x: 0, y: 0 }]);
+    t = moveToken(t, 2, 2, 2);
+    expect(countDiagonals(t.trail)).toBe(2);
+  });
+
   it('finds tokens in cells by footprint', () => {
     const big = newToken({ name: 'Ogre', color: '#f00', size: 2, x: 5, y: 5 });
     const small = newToken({ name: 'Elf', color: '#0f0', size: 1, x: 0, y: 0 });
@@ -105,13 +138,15 @@ describe('scenario files', () => {
     const s = {
       name: 'Ambush', map: { name: 'm.png', blob }, grid: DEFAULT_GRID,
       tokens: [newToken({ name: 'A', color: '#f00', size: 1, x: 1, y: 2 })],
-      templates: [tpl({})], rulerRule: '5-10-5' as const,
+      templates: [tpl({})], rulerRule: '5-10-5' as const, diagonalLimit: null,
     };
     const back = parseScenario(exportScenario(s, dataUrl));
     expect(back.name).toBe('Ambush');
     expect(back.tokens).toEqual(s.tokens);
     expect(back.templates).toEqual(s.templates);
     expect(back.rulerRule).toBe('5-10-5');
+    expect(back.diagonalLimit).toBeNull();
+    expect(parseScenario(exportScenario({ ...s, diagonalLimit: 2 }, dataUrl)).diagonalLimit).toBe(2);
     expect(back.map.blob.size).toBe(8);
   });
 

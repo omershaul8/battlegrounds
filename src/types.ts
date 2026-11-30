@@ -72,7 +72,11 @@ export interface Scenario {
   tokens: Token[];
   templates: Template[];
   rulerRule: RulerRule;
+  /** Diagonal steps a token may take per turn; further diagonals are walked as L-shapes. null = no limit. */
+  diagonalLimit: number | null;
 }
+
+export const DEFAULT_DIAGONAL_LIMIT = 1;
 
 export const DEFAULT_GRID: GridConfig = {
   cellSize: 50,
