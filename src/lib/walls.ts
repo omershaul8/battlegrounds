@@ -1,4 +1,4 @@
-import type { Point, Wall } from '../types';
+import type { Cell, Point, Wall } from '../types';
 
 /** Snap to grid corners, or to half squares when `fine`. */
 export function snapWallPoint(p: Point, fine = false): Point {
@@ -48,4 +48,23 @@ export function segmentsIntersect(p1: Point, p2: Point, q1: Point, q2: Point): b
 
 export function blocksSight(w: Wall): boolean {
   return !(w.door && w.open);
+}
+
+/**
+ * Step test for moving a token of `size` squares: a step is blocked when any square of the
+ * footprint would cross a wall or closed door on the way (centre to centre).
+ */
+export function movementBlocker(walls: Wall[] | undefined, size: number): ((from: Cell, to: Cell) => boolean) | undefined {
+  const blocking = (walls ?? []).filter(blocksSight);
+  if (!blocking.length) return undefined;
+  return (from, to) => {
+    for (let j = 0; j < size; j++) {
+      for (let i = 0; i < size; i++) {
+        const a = { x: from.x + i + 0.5, y: from.y + j + 0.5 };
+        const b = { x: to.x + i + 0.5, y: to.y + j + 0.5 };
+        if (blocking.some((w) => segmentsIntersect(a, b, w.a, w.b))) return false;
+      }
+    }
+    return true;
+  };
 }

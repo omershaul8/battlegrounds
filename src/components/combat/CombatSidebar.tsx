@@ -347,6 +347,13 @@ export default function CombatSidebar(p: Props) {
             ? 'Tokens and the ruler move diagonally as often as they like.'
             : `After ${scenario.diagonalLimit} diagonal step${scenario.diagonalLimit === 1 ? '' : 's'} in a turn, tokens and the ruler go around in an L shape instead.`}
         </p>
+              {p.split && (
+          <label className="check">
+            <input id="block-movement" type="checkbox" checked={scenario.blockMovement !== false}
+              onChange={(e) => store.update((s) => ({ ...s, blockMovement: e.target.checked }))} />
+            Walls and closed doors block movement
+          </label>
+        )}
       </section>
 
       <section>

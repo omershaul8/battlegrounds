@@ -41,6 +41,7 @@ export function exportScenario(s: Scenario, mapDataUrl: string): string {
     fog: s.fog,
     players: s.players,
     walls: s.walls,
+    blockMovement: s.blockMovement,
   };
   return JSON.stringify(out);
 }
@@ -74,6 +75,7 @@ export function parseScenario(text: string): Scenario {
             ...(Array.isArray(d.fog.explored) ? { explored: d.fog.explored.filter((k) => typeof k === 'string') } : {}),
           }
         : undefined,
+    blockMovement: d.blockMovement === false ? false : undefined,
     walls: Array.isArray(d.walls)
       ? d.walls.filter((w) => w && typeof w.a?.x === 'number' && typeof w.a?.y === 'number' && typeof w.b?.x === 'number' && typeof w.b?.y === 'number')
       : undefined,

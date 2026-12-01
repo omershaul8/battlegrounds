@@ -119,3 +119,49 @@ describe('player scene with vision', () => {
     expect(toPlayerScene(open, { ruler: null, camera: null, visible: visibleCells(open, B) }).tokens.map((t) => t.name)).toEqual(['Hero']);
   });
 });
+
+describe('movement through walls', () => {
+  // Wall along x = 3 from y = 0 to 10, with a door at y 4..5.
+  const walls = [wall(3, 0, 3, 4), wall(3, 4, 3, 5, { door: true }), wall(3, 5, 3, 10)];
+  const mover = (x: number, y: number, size: 1 | 2 = 1) => newToken({ name: 'A', color: '#00f', size, x, y });
+
+  it('stops at a wall', async () => {
+    const { movementBlocker } = await import('./walls');
+    const { moveToken } = await import('./scenario');
+    const t = moveToken(mover(0, 1), 6, 1, null, movementBlocker(walls, 1));
+    expect([t.x, t.y]).toEqual([2, 1]);
+    expect(t.trail[t.trail.length - 1]).toEqual({ x: 2, y: 1 });
+  });
+
+  it('passes an open door but not a closed one', async () => {
+    const { movementBlocker } = await import('./walls');
+    const { moveToken } = await import('./scenario');
+    expect(moveToken(mover(0, 4), 6, 4, null, movementBlocker(walls, 1)).x).toBe(2);
+    const open = walls.map((w) => (w.door ? { ...w, open: true } : w));
+    expect(moveToken(mover(0, 4), 6, 4, null, movementBlocker(open, 1)).x).toBe(6);
+  });
+
+  it('goes around a corner instead of cutting through it', async () => {
+    const { movementBlocker } = await import('./walls');
+    const { moveToken } = await import('./scenario');
+    const { countDiagonals } = await import('./distance');
+    // A short wall segment on the corner the diagonal would cut through.
+    const corner = [wall(1, 0, 1, 1)];
+    const t = moveToken(mover(0, 0), 1, 1, null, movementBlocker(corner, 1));
+    expect([t.x, t.y]).toEqual([1, 1]);
+    expect(countDiagonals(t.trail)).toBe(0);
+  });
+
+  it('checks the whole footprint of large creatures', async () => {
+    const { movementBlocker } = await import('./walls');
+    const { moveToken } = await import('./scenario');
+    // A Large token covering rows 4 and 5 can't fit through a one-square open door.
+    const open = walls.map((w) => (w.door ? { ...w, open: true } : w));
+    expect(moveToken(mover(0, 4, 2), 6, 4, null, movementBlocker(open, 2)).x).toBe(1);
+  });
+
+  it('does nothing without walls', async () => {
+    const { movementBlocker } = await import('./walls');
+    expect(movementBlocker([], 1)).toBeUndefined();
+  });
+});

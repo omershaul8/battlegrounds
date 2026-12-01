@@ -36,17 +36,42 @@ export function newToken(p: { name: string; color: string; size: TokenSize; x: n
  * Move a token, extending its trail square by square. Stepping back onto the trail shortens it.
  * `diagonalLimit` caps diagonal steps over the whole turn (null = no limit); once used up,
  * the token walks around in an L shape.
+ * `canStep` (e.g. from movementBlocker) can forbid a step; a blocked diagonal is tried as two straight
+ * steps, and otherwise the token stops at the last square it could reach.
  */
-export function moveToken(t: Token, x: number, y: number, diagonalLimit: number | null = null): Token {
+export function moveToken(
+  t: Token,
+  x: number,
+  y: number,
+  diagonalLimit: number | null = null,
+  canStep?: (from: Cell, to: Cell) => boolean,
+): Token {
   if (x === t.x && y === t.y) return t;
   let trail = t.trail.length ? [...t.trail] : [{ x: t.x, y: t.y }];
   const left = diagonalLimit === null ? null : Math.max(0, diagonalLimit - countDiagonals(trail));
-  for (const c of stepPathLimited({ x: t.x, y: t.y }, { x, y }, left)) {
+  let at: Cell = { x: t.x, y: t.y };
+  const visit = (c: Cell) => {
     const i = trail.findIndex((p) => p.x === c.x && p.y === c.y);
     if (i >= 0) trail = trail.slice(0, i + 1);
     else trail.push(c);
+    at = c;
+  };
+  for (const c of stepPathLimited(at, { x, y }, left)) {
+    if (!canStep || canStep(at, c)) {
+      visit(c);
+      continue;
+    }
+    // A blocked diagonal may still be walked around a corner, as two straight steps.
+    const diagonal = c.x !== at.x && c.y !== at.y;
+    const around = diagonal
+      ? [{ x: c.x, y: at.y }, { x: at.x, y: c.y }].find((m) => canStep(at, m) && canStep(m, c))
+      : undefined;
+    if (!around) break;
+    visit(around);
+    visit(c);
   }
-  return { ...t, x, y, trail };
+  if (at.x === t.x && at.y === t.y && trail.length === t.trail.length) return t;
+  return { ...t, x: at.x, y: at.y, trail };
 }
 
 export function resetTrail(t: Token): Token {

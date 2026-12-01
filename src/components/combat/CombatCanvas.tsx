@@ -7,7 +7,7 @@ import { moveToken, uid } from '../../lib/scenario';
 import { HANDLE_R, cameraForView, drawScene } from '../../lib/renderScene';
 import { NO_FOG, brushCells, brushStroke, cellsInRect, paintFog } from '../../lib/fog';
 import { stepPath } from '../../lib/distance';
-import { snapWallPoint, wallAt } from '../../lib/walls';
+import { movementBlocker, snapWallPoint, wallAt } from '../../lib/walls';
 import { effectiveFog } from '../../lib/vision';
 import { useViewport } from '../../hooks/useViewport';
 import type { ScenarioStore } from '../../hooks/useScenario';
@@ -416,7 +416,13 @@ export default function CombatCanvas(props: Props) {
       case 'token': {
         const x = Math.round(g.x - d.grab.x);
         const y = Math.round(g.y - d.grab.y);
-        store.update((s) => mapToken(s, d.id, (t) => moveToken(t, x, y, s.diagonalLimit)));
+        store.update((s) =>
+          mapToken(s, d.id, (t) => {
+            // In split mode, walls and closed doors stop the token unless the DM turned that off.
+            const blocker = showFog && s.blockMovement !== false ? movementBlocker(s.walls, t.size) : undefined;
+            return moveToken(t, x, y, s.diagonalLimit, blocker);
+          }),
+        );
         break;
       }
       case 'tplMove': {

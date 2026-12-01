@@ -101,6 +101,8 @@ export interface Scenario {
   fog?: FogState;
   /** Walls and doors that block token vision. */
   walls?: Wall[];
+  /** Walls and closed doors stop tokens being dragged through them (split/remote mode). Absent means on. */
+  blockMovement?: boolean;
   /** What the players screen shows. Absent means DEFAULT_PLAYERS. */
   players?: PlayersSettings;
 }
