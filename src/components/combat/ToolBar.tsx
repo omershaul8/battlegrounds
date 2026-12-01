@@ -1,4 +1,5 @@
 import type { FogMode, Tool } from './CombatCanvas';
+import { BRUSH_SIZES } from '../../lib/fog';
 
 interface Props {
   tool: Tool;
@@ -14,6 +15,8 @@ interface Props {
   split: boolean;
   fogMode: FogMode;
   onFogMode: (m: FogMode) => void;
+  fogBrush: number;
+  onFogBrush: (n: number) => void;
 }
 
 const FOG_TOOL = { id: 'fog' as Tool, label: 'Fog', key: 'F', hint: 'Drag to reveal or cover squares on the players screen; Shift-drag for a rectangle, Alt to switch brush' };
@@ -24,7 +27,7 @@ const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
   { id: 'template', label: 'Area', key: 'A', hint: 'Click an origin point and drag to aim a spell area' },
 ];
 
-export default function ToolBar({ tool, onTool, onUndo, onRedo, canUndo, canRedo, onZoom, onFit, diceOpen, onDice, split, fogMode, onFogMode }: Props) {
+export default function ToolBar({ tool, onTool, onUndo, onRedo, canUndo, canRedo, onZoom, onFit, diceOpen, onDice, split, fogMode, onFogMode, fogBrush, onFogBrush }: Props) {
   const tools = split ? [...TOOLS, FOG_TOOL] : TOOLS;
   return (
     <div className="toolbar" role="toolbar" aria-label="Map tools">
@@ -46,6 +49,17 @@ export default function ToolBar({ tool, onTool, onUndo, onRedo, canUndo, canRedo
           {(['reveal', 'cover'] as FogMode[]).map((m) => (
             <button key={m} role="radio" aria-checked={fogMode === m} className={fogMode === m ? 'active' : ''} onClick={() => onFogMode(m)}>
               {m === 'reveal' ? 'Reveal' : 'Cover'}
+            </button>
+          ))}
+        </div>
+      )}
+      {tool === 'fog' && (
+        <div className="group" role="radiogroup" aria-label="Brush size" title="Brush size in squares ([ and ] to change)">
+          <span className="group-label">Brush</span>
+          {BRUSH_SIZES.map((n) => (
+            <button key={n} role="radio" aria-checked={fogBrush === n} aria-label={`Brush ${n} ${n === 1 ? 'square' : 'squares'} wide`}
+              className={fogBrush === n ? 'active' : ''} onClick={() => onFogBrush(n)}>
+              {n}
             </button>
           ))}
         </div>

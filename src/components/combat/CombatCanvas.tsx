@@ -5,7 +5,7 @@ import { cellAt, gridToImage, imageToGrid, snapAngle, snapHalf } from '../../lib
 import { cellsInTemplate, handlePoint } from '../../lib/templates';
 import { moveToken, uid } from '../../lib/scenario';
 import { HANDLE_R, cameraForView, drawScene } from '../../lib/renderScene';
-import { NO_FOG, cellsInRect, paintFog } from '../../lib/fog';
+import { NO_FOG, brushCells, brushStroke, cellsInRect, paintFog } from '../../lib/fog';
 import { stepPath } from '../../lib/distance';
 import { useViewport } from '../../hooks/useViewport';
 import type { ScenarioStore } from '../../hooks/useScenario';
@@ -41,6 +41,8 @@ interface Props {
   /** Split/remote mode: draw fog and hidden marks. */
   showFog: boolean;
   fogMode: FogMode;
+  /** Fog brush diameter in squares. */
+  fogBrush: number;
   /** Reports what part of the map the DM is looking at. */
   onCamera?: (c: Camera) => void;
 }
@@ -82,7 +84,7 @@ function mapTemplate(s: Scenario, id: string, fn: (t: Template) => Template): Sc
 }
 
 export default function CombatCanvas(props: Props) {
-  const { image, store, scenario, tool, selection, onSelect, draft, onTemplateCreated, ruler, onRuler, apiRef, showFog, fogMode, onCamera } = props;
+  const { image, store, scenario, tool, selection, onSelect, draft, onTemplateCreated, ruler, onRuler, apiRef, showFog, fogMode, fogBrush, onCamera } = props;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { view, setView, size, fit, zoomBy } = useViewport(canvasRef, image);
   const grid = scenario.grid;
@@ -90,6 +92,8 @@ export default function CombatCanvas(props: Props) {
   const [hoverCursor, setHoverCursor] = useState<string | null>(null);
   const [hoverToken, setHoverToken] = useState<string | null>(null);
   const [fogRect, setFogRect] = useState<{ a: Cell; b: Cell; reveal: boolean } | null>(null);
+  /** Square under the pointer while the fog tool is active, for the brush outline. */
+  const [brushAt, setBrushAt] = useState<Cell | null>(null);
   const drag = useRef<Drag | null>(null);
   const imgCache = useRef(new Map<string, HTMLImageElement>());
   const [imgTick, setImgTick] = useState(0);
@@ -146,6 +150,29 @@ export default function CombatCanvas(props: Props) {
       draftCells: newTplCells,
       hoverToken,
     });
+    if (tool === 'fog' && brushAt && !fogRect) {
+      // Outline of the squares the brush will paint.
+      const ctx = canvas.getContext('2d')!;
+      const cs = grid.cellSize * view.scale;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(view.x, view.y, image.naturalWidth * view.scale, image.naturalHeight * view.scale);
+      ctx.clip();
+      ctx.fillStyle = fogMode === 'reveal' ? 'rgba(255, 216, 74, 0.16)' : 'rgba(8, 10, 16, 0.35)';
+      ctx.strokeStyle = '#ffd84a';
+      ctx.lineWidth = 1.5;
+      for (const c of brushCells(brushAt, fogBrush)) {
+        const p = toScreen(c);
+        ctx.fillRect(p.x, p.y, cs, cs);
+      }
+      const r = (fogBrush / 2) * cs;
+      const center = toScreen({ x: brushAt.x + 0.5, y: brushAt.y + 0.5 });
+      ctx.beginPath();
+      if (fogBrush <= 1) ctx.rect(center.x - cs / 2, center.y - cs / 2, cs, cs);
+      else ctx.arc(center.x, center.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     if (fogRect) {
       // Preview of a rectangle reveal/cover.
       const ctx = canvas.getContext('2d')!;
@@ -160,7 +187,7 @@ export default function CombatCanvas(props: Props) {
       ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
       ctx.restore();
     }
-  }, [image, view, grid, size, scenario, selection, tplCells, newTpl, newTplCells, ruler, imgTick, hoverToken, showFog, fogRect]);
+  }, [image, view, grid, size, scenario, selection, tplCells, newTpl, newTplCells, ruler, imgTick, hoverToken, showFog, fogRect, brushAt, fogBrush, fogMode, tool]);
 
   // ---------- interaction ----------
   const local = (e: { clientX: number; clientY: number }): Point => {
@@ -228,7 +255,7 @@ export default function CombatCanvas(props: Props) {
         setFogRect({ a: c, b: c, reveal });
       } else {
         drag.current = { kind: 'fogPaint', last: c, reveal };
-        store.update((s) => ({ ...s, fog: paintFog(s.fog ?? NO_FOG, [c], reveal) }));
+        store.update((s) => ({ ...s, fog: paintFog(s.fog ?? NO_FOG, brushCells(c, fogBrush), reveal) }));
       }
       return;
     }
@@ -280,6 +307,10 @@ export default function CombatCanvas(props: Props) {
     if (!d) {
       const g = toGrid(p);
       setHoverToken(tokenAt(g)?.id ?? null);
+      if (tool === 'fog') {
+        const c = cellAt(g);
+        setBrushAt((b) => (b && b.x === c.x && b.y === c.y ? b : c));
+      }
       if (tool === 'select') setHoverCursor(handleAt(p) ? 'pointer' : tokenAt(g) || templateAt(g) ? 'move' : null);
       return;
     }
@@ -324,8 +355,9 @@ export default function CombatCanvas(props: Props) {
         const c = cellAt(g);
         if (c.x === d.last.x && c.y === d.last.y) break;
         // Fill in skipped squares so fast strokes leave no gaps.
-        const cells = stepPath(d.last, c);
+        const cells = brushStroke(stepPath(d.last, c), fogBrush);
         d.last = c;
+        setBrushAt(c);
         store.update((s) => {
           const fog = s.fog ?? NO_FOG;
           const next = paintFog(fog, cells, d.reveal);
@@ -372,7 +404,10 @@ export default function CombatCanvas(props: Props) {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
-      onPointerLeave={() => setHoverToken(null)}
+      onPointerLeave={() => {
+        setHoverToken(null);
+        setBrushAt(null);
+      }}
       onContextMenu={(e) => e.preventDefault()}
     />
   );

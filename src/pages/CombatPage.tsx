@@ -3,7 +3,12 @@ import CombatCanvas, { type CombatApi, type FogMode, type Ruler, type Selection,
 import PlayersPanel from '../components/combat/PlayersPanel';
 import { usePlayersBroadcast } from '../hooks/usePlayersBroadcast';
 import type { Mode } from '../lib/settings';
-import { NO_FOG } from '../lib/fog';
+import { BRUSH_SIZES, NO_FOG } from '../lib/fog';
+
+function stepBrush(n: number, dir: 1 | -1): number {
+  const i = BRUSH_SIZES.indexOf(n as (typeof BRUSH_SIZES)[number]);
+  return BRUSH_SIZES[Math.min(BRUSH_SIZES.length - 1, Math.max(0, (i < 0 ? 1 : i) + dir))];
+}
 import CombatSidebar, { AREA_COLORS } from '../components/combat/CombatSidebar';
 import ToolBar from '../components/combat/ToolBar';
 import DiceTray from '../components/combat/DiceTray';
@@ -35,6 +40,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   const [diceOpen, setDiceOpen] = useState(false);
   const api = useRef<CombatApi | null>(null);
   const [fogMode, setFogMode] = useState<FogMode>('reveal');
+  const [fogBrush, setFogBrush] = useState<number>(3);
   const [dmCamera, setDmCamera] = useState<Camera | null>(null);
   const [pinned, setPinned] = useState<Camera | null>(null);
   const followDm = (scenario.players ?? DEFAULT_PLAYERS).followDm;
@@ -112,6 +118,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           : k === 'r' ? () => setTool('ruler')
           : k === 'a' ? () => setTool('template')
           : k === 'f' && split ? () => chooseTool('fog')
+          : (k === '[' || k === ']') && tool === 'fog' ? () => setFogBrush((n) => stepBrush(n, k === ']' ? 1 : -1))
           : null;
         if (action) {
           e.preventDefault();
@@ -121,7 +128,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [store, selection, split, scenario.fog?.enabled]);
+  }, [store, selection, split, scenario.fog?.enabled, tool]);
 
   const json = () => exportScenario(scenario, mapDataUrl);
 
@@ -167,6 +174,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           apiRef={api}
           showFog={split}
           fogMode={fogMode}
+          fogBrush={fogBrush}
           onCamera={setDmCamera}
         />
         <ToolBar
@@ -175,6 +183,8 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           split={split}
           fogMode={fogMode}
           onFogMode={setFogMode}
+          fogBrush={fogBrush}
+          onFogBrush={setFogBrush}
           onUndo={store.undo}
           onRedo={store.redo}
           canUndo={store.canUndo}

@@ -68,7 +68,7 @@ export default function PlayersPanel({ scenario, store, image, connected, unsupp
             <button onClick={() => setFog(revealAll(fog, image.naturalWidth, image.naturalHeight, scenario.grid))}>Reveal all</button>
             <button onClick={() => setFog(coverAll(fog))}>Cover all</button>
           </div>
-          <p className="hint">Use the Fog tool (F) to reveal squares by dragging. Shift-drag reveals a rectangle; hold Alt to cover instead.</p>
+          <p className="hint">Use the Fog tool (F) and brush over squares to reveal them. Pick the brush size in the toolbar, or press [ and ]. Shift-drag fills a rectangle; hold Alt to cover instead.</p>
         </>
       )}
     </section>

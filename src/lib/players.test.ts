@@ -71,3 +71,20 @@ describe('player scene', () => {
     expect(secret.tokens[0].start).toEqual({ x: 0, y: 0 });
   });
 });
+
+describe('fog brush', () => {
+  it('covers a round area of the chosen width', async () => {
+    const { brushCells, brushStroke } = await import('./fog');
+    expect(brushCells({ x: 4, y: 4 }, 1)).toEqual([{ x: 4, y: 4 }]);
+    const three = brushCells({ x: 0, y: 0 }, 3).map((c) => `${c.x},${c.y}`);
+    expect(three).toHaveLength(9);
+    const five = brushCells({ x: 0, y: 0 }, 5);
+    expect(five).toHaveLength(21); // a 5×5 square minus its four corners
+    expect(five.some((c) => c.x === 2 && c.y === 2)).toBe(false);
+    expect(brushCells({ x: 0, y: 0 }, 9).every((c) => c.x * c.x + c.y * c.y <= 20.25)).toBe(true);
+    // Strokes don't repeat squares.
+    const stroke = brushStroke([{ x: 0, y: 0 }, { x: 1, y: 0 }], 3);
+    expect(new Set(stroke.map((c) => `${c.x},${c.y}`)).size).toBe(stroke.length);
+    expect(stroke).toHaveLength(12);
+  });
+});

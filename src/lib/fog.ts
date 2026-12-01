@@ -55,3 +55,38 @@ export function tokenUnderFog(t: Token, fog: FogState | undefined, revealed?: Se
   const set = revealed ?? new Set(fog.revealed);
   return !tokenCells(t).some((c) => set.has(cellKey(c)));
 }
+
+export const BRUSH_SIZES = [1, 3, 5, 9] as const;
+
+/**
+ * Squares under a round brush `size` squares across, centred on `c`.
+ * Size 1 is a single square; larger sizes take squares whose centre is inside the circle.
+ */
+export function brushCells(c: Cell, size: number): Cell[] {
+  if (size <= 1) return [c];
+  const r = size / 2;
+  const reach = Math.ceil(r);
+  const out: Cell[] = [];
+  for (let dy = -reach; dy <= reach; dy++) {
+    for (let dx = -reach; dx <= reach; dx++) {
+      if (dx * dx + dy * dy <= r * r) out.push({ x: c.x + dx, y: c.y + dy });
+    }
+  }
+  return out;
+}
+
+/** Brush squares along a stroke from `a` to `b` (inclusive of b, exclusive of a). */
+export function brushStroke(path: Cell[], size: number): Cell[] {
+  const seen = new Set<string>();
+  const out: Cell[] = [];
+  for (const p of path) {
+    for (const c of brushCells(p, size)) {
+      const k = cellKey(c);
+      if (!seen.has(k)) {
+        seen.add(k);
+        out.push(c);
+      }
+    }
+  }
+  return out;
+}
