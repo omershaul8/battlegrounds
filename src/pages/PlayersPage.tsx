@@ -16,6 +16,8 @@ function PlayersCanvas({ image, scene }: { image: HTMLImageElement; scene: Playe
   const images = useRef(new Map<string, HTMLImageElement>());
   const [imgTick, setImgTick] = useState(0);
   const drag = useRef<{ start: Point; view: View } | null>(null);
+  /** Token under a mouse on the players screen itself, if anyone uses one there. */
+  const [hover, setHover] = useState<string | null>(null);
   const following = !!scene.camera;
   const tplCells = useMemo(() => new Map(scene.templates.map((t) => [t.id, cellsInTemplate(t)])), [scene.templates]);
 
@@ -49,8 +51,23 @@ function PlayersCanvas({ image, scene }: { image: HTMLImageElement; scene: Playe
       showFog: true,
       tplCells,
       images: images.current,
+      // Popup for a token hovered here, or else the one the DM is looking at.
+      hoverToken: hover ?? scene.focusToken ?? null,
     });
-  }, [scene, image, view.x, view.y, view.scale, w, h, tplCells, imgTick]);
+  }, [scene, image, view.x, view.y, view.scale, w, h, tplCells, imgTick, hover]);
+
+  const tokenUnder = (clientX: number, clientY: number): string | null => {
+    const r = canvasRef.current!.getBoundingClientRect();
+    const ix = (clientX - r.left - view.x) / view.scale;
+    const iy = (clientY - r.top - view.y) / view.scale;
+    const gx = (ix - scene.grid.offsetX) / scene.grid.cellSize;
+    const gy = (iy - scene.grid.offsetY) / scene.grid.cellSize;
+    for (let i = scene.tokens.length - 1; i >= 0; i--) {
+      const t = scene.tokens[i];
+      if (gx >= t.x && gx < t.x + t.size && gy >= t.y && gy < t.y + t.size) return t.id;
+    }
+    return null;
+  };
 
   return (
     <canvas
@@ -64,11 +81,13 @@ function PlayersCanvas({ image, scene }: { image: HTMLImageElement; scene: Playe
       }}
       onPointerMove={(e) => {
         const d = drag.current;
+        if (!d) setHover(tokenUnder(e.clientX, e.clientY));
         if (!d || following) return;
         local.setView({ ...d.view, x: d.view.x + e.clientX - d.start.x, y: d.view.y + e.clientY - d.start.y });
       }}
       onPointerUp={() => (drag.current = null)}
       onPointerCancel={() => (drag.current = null)}
+      onPointerLeave={() => setHover(null)}
     />
   );
 }

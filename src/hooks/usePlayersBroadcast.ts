@@ -19,16 +19,23 @@ function mapIdFor(blob: Blob): string {
  * DM side of the players screen: answers players screens, keeps them up to date with the
  * player projection of the scenario, and reports how many are connected.
  */
-export function usePlayersBroadcast(enabled: boolean, scenario: Scenario, ruler: Ruler | null, camera: Camera | null, visible: Set<string> | null = null) {
+export function usePlayersBroadcast(
+  enabled: boolean,
+  scenario: Scenario,
+  ruler: Ruler | null,
+  camera: Camera | null,
+  visible: Set<string> | null = null,
+  focus: string | null = null,
+) {
   const transport = useRef<Transport | null>(null);
   const seen = useRef(new Map<string, number>());
   const [connected, setConnected] = useState(0);
   const [unsupported, setUnsupported] = useState(false);
-  const latest = useRef({ scenario, ruler, camera, visible });
-  latest.current = { scenario, ruler, camera, visible };
+  const latest = useRef({ scenario, ruler, camera, visible, focus });
+  latest.current = { scenario, ruler, camera, visible, focus };
 
   const mapId = mapIdFor(scenario.map.blob);
-  const scene = useMemo(() => toPlayerScene(scenario, { ruler, camera, visible }), [scenario, ruler, camera, visible]);
+  const scene = useMemo(() => toPlayerScene(scenario, { ruler, camera, visible, focus }), [scenario, ruler, camera, visible, focus]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -39,10 +46,10 @@ export function usePlayersBroadcast(enabled: boolean, scenario: Scenario, ruler:
     }
     transport.current = t;
     const sendAll = () => {
-      const { scenario: s, ruler: r, camera: c, visible: v } = latest.current;
+      const { scenario: s, ruler: r, camera: c, visible: v, focus: f } = latest.current;
       const id = mapIdFor(s.map.blob);
       t.send({ type: 'map', mapId: id, blob: s.map.blob });
-      t.send({ type: 'scene', mapId: id, scene: toPlayerScene(s, { ruler: r, camera: c, visible: v }) });
+      t.send({ type: 'scene', mapId: id, scene: toPlayerScene(s, { ruler: r, camera: c, visible: v, focus: f }) });
     };
     const recount = () => {
       const now = Date.now();

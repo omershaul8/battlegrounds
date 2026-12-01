@@ -13,6 +13,8 @@ export interface PlayerScene {
   ruler: Ruler | null;
   /** Region to show; null lets the players screen fit the whole map. */
   camera: Camera | null;
+  /** Token whose conditions the DM is looking at (hovered or selected), shown as a popup to players too. */
+  focusToken?: string | null;
 }
 
 /** Strip a token down to what players may see. */
@@ -41,7 +43,7 @@ function publicToken(t: Token, shareTrails: boolean): Token {
  */
 export function toPlayerScene(
   s: Scenario,
-  ui: { ruler: Ruler | null; camera: Camera | null; visible?: Set<string> | null },
+  ui: { ruler: Ruler | null; camera: Camera | null; visible?: Set<string> | null; focus?: string | null },
 ): PlayerScene {
   const players = { ...DEFAULT_PLAYERS, ...s.players };
   const fog = effectiveFog(s.fog ?? NO_FOG, ui.visible ?? null);
@@ -51,14 +53,17 @@ export function toPlayerScene(
     if (fog.enabled && fog.vision && t.vision?.on) return true; // the party always sees itself
     return !tokenUnderFog(t, fog, revealed);
   };
+  const tokens = s.tokens.filter(shown).map((t) => publicToken(t, players.shareTrails));
+  const focus = ui.focus ? tokens.find((t) => t.id === ui.focus && t.conditions?.length) : undefined;
   return {
     grid: s.grid,
-    tokens: s.tokens.filter(shown).map((t) => publicToken(t, players.shareTrails)),
+    tokens,
     templates: s.templates.filter((t) => !t.hidden).map(({ hidden: _hidden, ...t }) => t),
     rulerRule: s.rulerRule,
     diagonalLimit: s.diagonalLimit,
     fog,
     ruler: players.shareRuler ? ui.ruler : null,
     camera: ui.camera,
+    focusToken: focus?.id ?? null,
   };
 }

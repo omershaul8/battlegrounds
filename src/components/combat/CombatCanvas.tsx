@@ -49,6 +49,8 @@ interface Props {
   wallMode: WallMode;
   /** Squares token vision sees right now, or null when vision is off. */
   visible: Set<string> | null;
+  /** Reports the token under the pointer (for the players screen's conditions popup). */
+  onHoverToken?: (id: string | null) => void;
   /** Reports what part of the map the DM is looking at. */
   onCamera?: (c: Camera) => void;
 }
@@ -90,13 +92,14 @@ function mapTemplate(s: Scenario, id: string, fn: (t: Template) => Template): Sc
 }
 
 export default function CombatCanvas(props: Props) {
-  const { image, store, scenario, tool, selection, onSelect, draft, onTemplateCreated, ruler, onRuler, apiRef, showFog, fogMode, fogBrush, onCamera, wallMode, visible } = props;
+  const { image, store, scenario, tool, selection, onSelect, draft, onTemplateCreated, ruler, onRuler, apiRef, showFog, fogMode, fogBrush, onCamera, wallMode, visible, onHoverToken } = props;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { view, setView, size, fit, zoomBy } = useViewport(canvasRef, image);
   const grid = scenario.grid;
   const [newTpl, setNewTpl] = useState<Template | null>(null);
   const [hoverCursor, setHoverCursor] = useState<string | null>(null);
   const [hoverToken, setHoverToken] = useState<string | null>(null);
+  useEffect(() => onHoverToken?.(hoverToken), [hoverToken, onHoverToken]);
   const [fogRect, setFogRect] = useState<{ a: Cell; b: Cell; reveal: boolean } | null>(null);
   /** Square under the pointer while the fog tool is active, for the brush outline. */
   const [brushAt, setBrushAt] = useState<Cell | null>(null);

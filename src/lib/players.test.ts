@@ -55,6 +55,14 @@ describe('player scene', () => {
     expect(toPlayerScene(scenario({ tokens: [goblin] }), { ruler: null, camera: null }).tokens[0].conditions).toHaveLength(1);
   });
 
+  it('shares the conditions popup only for a visible token with public conditions', () => {
+    const s = scenario({ tokens: [goblin, spy, { ...hero, conditions: [{ id: 'prone' }], secretConditions: true }] });
+    expect(toPlayerScene(s, { ruler: null, camera: null, focus: goblin.id }).focusToken).toBe(goblin.id);
+    expect(toPlayerScene(s, { ruler: null, camera: null, focus: spy.id }).focusToken).toBeNull();
+    expect(toPlayerScene(s, { ruler: null, camera: null, focus: hero.id }).focusToken).toBeNull();
+    expect(toPlayerScene(s, { ruler: null, camera: null }).focusToken).toBeNull();
+  });
+
   it('drops tokens under fog', () => {
     const s = scenario({ tokens: [goblin, hero], fog: { enabled: true, revealed: ['0,0'] } });
     expect(toPlayerScene(s, { ruler: null, camera: null }).tokens.map((t) => t.name)).toEqual(['Hero']);

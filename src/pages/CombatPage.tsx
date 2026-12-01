@@ -65,7 +65,10 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     });
   }, [visible, store]);
 
-  const { connected, unsupported } = usePlayersBroadcast(split, scenario, ruler, followDm ? dmCamera : pinned, visible);
+  // The conditions popup follows what the DM is pointing at, or else the selected token.
+  const [dmHover, setDmHover] = useState<string | null>(null);
+  const focus = dmHover ?? (selection?.kind === 'token' ? selection.id : null);
+  const { connected, unsupported } = usePlayersBroadcast(split, scenario, ruler, followDm ? dmCamera : pinned, visible, focus);
 
   // The fog tool only exists when someone else is watching.
   useEffect(() => {
@@ -200,6 +203,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           onCamera={setDmCamera}
           wallMode={wallMode}
           visible={visible}
+          onHoverToken={setDmHover}
         />
         <ToolBar
           tool={tool}
