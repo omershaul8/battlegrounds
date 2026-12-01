@@ -157,8 +157,8 @@ button.mini.x { color: var(--muted); }
 .players-wait p { margin: 0; max-width: 46ch; }
 .players-badge { position: absolute; top: 10px; left: 10px; font-size: 12px; padding: 4px 8px; border-radius: 999px; background: rgba(20,22,28,.8); border: 1px solid var(--line-strong); color: var(--muted); }
 .players-badge.lost { color: #ff9c9c; border-color: var(--danger); }
-.players-fullscreen { position: absolute; top: 8px; right: 8px; opacity: .55; }
-.players-fullscreen:hover { opacity: 1; }
+.players-controls { position: absolute; top: 8px; right: max(8px, env(safe-area-inset-right, 0px)); display: flex; gap: 6px; opacity: .6; transition: opacity .15s; }
+.players-controls:hover, .players-controls:focus-within { opacity: 1; }
 .mode-pill { padding: 4px 10px; border-radius: 999px; font-size: 13px; background: var(--surface-2); }
 .start { flex: 1; overflow-y: auto; display: flex; justify-content: center; padding: 40px max(16px, env(safe-area-inset-left, 0px)) 24px; }
 .start-inner { width: 100%; max-width: 880px; display: flex; flex-direction: column; gap: 8px; }

@@ -29,12 +29,30 @@ export function useScenario() {
       .finally(() => setLoaded(true));
   }, []);
 
-  // Debounced autosave.
+  // Debounced autosave, flushed right away when the page is about to go away
+  // (closing, reloading, or switching this window to the players screen).
+  const unsaved = useRef<Scenario | null>(null);
   useEffect(() => {
     if (!loaded || !scenario) return;
-    const t = setTimeout(() => saveScenario(scenario).catch(() => {}), 300);
+    unsaved.current = scenario;
+    const t = setTimeout(() => {
+      unsaved.current = null;
+      saveScenario(scenario).catch(() => {});
+    }, 300);
     return () => clearTimeout(t);
   }, [scenario, loaded]);
+  useEffect(() => {
+    const flush = () => {
+      if (unsaved.current) saveScenario(unsaved.current).catch(() => {});
+      unsaved.current = null;
+    };
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('hashchange', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('hashchange', flush);
+    };
+  }, []);
 
   const snap = (): Snapshot | null =>
     current.current ? { tokens: current.current.tokens, templates: current.current.templates, fog: current.current.fog } : null;

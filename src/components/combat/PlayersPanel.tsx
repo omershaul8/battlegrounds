@@ -33,8 +33,9 @@ export default function PlayersPanel({ scenario, store, image, connected, unsupp
       )}
       <a className="button primary" href="#players" target="_blank" rel="noopener">Open players screen</a>
       <p className="hint">
-        Move that window to the TV or second monitor and press Full screen there. If the button doesn't open it, open this
-        page again in a new window with <code>#players</code> at the end of the address.
+        Move that window to the TV or second monitor and press Full screen there. If it opens in this same window instead,
+        press <strong>Back to DM screen</strong> there, then open this page's address in a new browser window with{' '}
+        <code>#players</code> added to the end.
       </p>
 
       <label className="check">

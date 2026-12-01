@@ -76,6 +76,13 @@ function PlayersCanvas({ image, scene }: { image: HTMLImageElement; scene: Playe
 /** The players screen: shows only what the DM screen sends. Never reads the DM's saved data. */
 export default function PlayersPage() {
   const [status, setStatus] = useState<Status>('waiting');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const on = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
   const [scene, setScene] = useState<PlayerScene | null>(null);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const mapId = useRef<string | null>(null);
@@ -164,7 +171,15 @@ export default function PlayersPage() {
       {ready && status === 'lost' && (
         <span className="players-badge lost" role="status">Lost connection to the DM screen. Reconnects by itself.</span>
       )}
-      <button type="button" className="players-fullscreen" onClick={fullscreen} title="Full screen">Full screen</button>
+      {/* Controls hide in full screen so the TV only shows the map. */}
+      {!isFullscreen && (
+        <div className="players-controls">
+          <button type="button" onClick={() => (window.location.hash = 'combat')} title="Switch this window back to the DM screen">
+            Back to DM screen
+          </button>
+          <button type="button" onClick={fullscreen} title="Full screen">Full screen</button>
+        </div>
+      )}
     </div>
   );
 }
