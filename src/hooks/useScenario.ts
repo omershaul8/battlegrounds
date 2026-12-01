@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FogState, Scenario, Template, Token } from '../types';
+import type { FogState, Scenario, Template, Token, Wall } from '../types';
 import { clearScenario, loadScenario, saveScenario } from '../lib/storage';
 
 interface Snapshot {
   tokens: Token[];
   templates: Template[];
   fog: FogState | undefined;
+  walls: Wall[] | undefined;
 }
 
 const LIMIT = 200;
@@ -55,7 +56,9 @@ export function useScenario() {
   }, []);
 
   const snap = (): Snapshot | null =>
-    current.current ? { tokens: current.current.tokens, templates: current.current.templates, fog: current.current.fog } : null;
+    current.current
+      ? { tokens: current.current.tokens, templates: current.current.templates, fog: current.current.fog, walls: current.current.walls }
+      : null;
 
   /** Apply a change without recording history (live drags, typing, grid tweaks). */
   const update = useCallback((fn: (s: Scenario) => Scenario) => {
@@ -76,7 +79,7 @@ export function useScenario() {
   const settle = useCallback(() => {
     const top = past.current[past.current.length - 1];
     const s = current.current;
-    if (top && s && top.tokens === s.tokens && top.templates === s.templates && top.fog === s.fog) {
+    if (top && s && top.tokens === s.tokens && top.templates === s.templates && top.fog === s.fog && top.walls === s.walls) {
       past.current.pop();
       sync();
     }

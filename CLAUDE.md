@@ -23,4 +23,6 @@ The user reviews changes on the artifact first and decides when GitHub is update
 - `#players` is a separate app (see `src/main.tsx`) that never reads the DM's IndexedDB; it only draws the
   `PlayerScene` the DM sends (`src/lib/playerView.ts`). Anything DM-only must be stripped there, and its tests
   in `src/lib/players.test.ts` should cover it. Transport is `src/sync/transport.ts` (BroadcastChannel today).
+- Token vision: `src/lib/vision.ts` computes visible squares from vision tokens and walls (`src/lib/walls.ts`);
+  the DM screen folds them into `fog.explored` and passes them to `toPlayerScene`. Walls are DM-only and never sent.
 - Token icons come from game-icons.net (CC BY 3.0); keep the credit in the sidebar and README.

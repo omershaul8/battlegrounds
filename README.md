@@ -8,7 +8,7 @@ A browser tool for illustrating D&D combat scenarios on your own battle maps.
 When you start, pick how you're playing:
 
 - **One screen** – everyone looks at the same screen.
-- **Split screen** – you get a DM screen, and a second window (on a TV or second monitor) shows the players only what you reveal: hide tokens and spell areas, show players a different name for a creature, keep conditions secret, paint fog of war, choose whether your measurements and movement trails are shared, and decide whether the players screen follows your view.
+- **Split screen** – you get a DM screen, and a second window (on a TV or second monitor) shows the players only what you reveal: hide tokens and spell areas, show players a different name for a creature, keep conditions secret, paint fog of war (by hand with a brush, or automatically from what the party's tokens can see, with walls and doors you draw blocking sight), choose whether your measurements and movement trails are shared, and decide whether the players screen follows your view.
 - **Remote players** – coming next: players join from their own devices.
 
 Everything runs in the browser; there is no server. In split screen the two windows talk directly inside the same browser.

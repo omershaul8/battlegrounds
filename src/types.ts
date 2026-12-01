@@ -50,6 +50,8 @@ export interface Token {
   playerName?: string;
   /** Players don't see this token's conditions. */
   secretConditions?: boolean;
+  /** Reveals fog from this token's point of view (split/remote mode). rangeFt null = unlimited. */
+  vision?: { on: boolean; rangeFt: number | null };
   size: TokenSize;
   /** Top-left square of the footprint. */
   x: number;
@@ -97,14 +99,29 @@ export interface Scenario {
   diagonalLimit: number | null;
   /** Fog of war for the players screen. Absent means off. */
   fog?: FogState;
+  /** Walls and doors that block token vision. */
+  walls?: Wall[];
   /** What the players screen shows. Absent means DEFAULT_PLAYERS. */
   players?: PlayersSettings;
 }
 
 export interface FogState {
   enabled: boolean;
-  /** Revealed squares as "x,y" keys. */
+  /** Squares the DM revealed by hand, as "x,y" keys. Always fully visible. */
   revealed: string[];
+  /** Reveal by what tokens with vision can see. */
+  vision?: boolean;
+  /** Squares seen by token vision at some point; shown dimmed when not currently seen. */
+  explored?: string[];
+}
+
+/** A wall segment in grid units (corners at whole or half squares). Doors block only while closed. */
+export interface Wall {
+  id: string;
+  a: Point;
+  b: Point;
+  door?: boolean;
+  open?: boolean;
 }
 
 export interface PlayersSettings {

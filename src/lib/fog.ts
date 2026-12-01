@@ -23,21 +23,24 @@ export function cellsInRect(a: Cell, b: Cell): Cell[] {
   return out;
 }
 
-/** Reveal (or cover) squares. Returns the same object when nothing changes. */
+/** Reveal (or cover) squares. Covering also forgets them as explored. Returns the same object when nothing changes. */
 export function paintFog(fog: FogState, cells: Cell[], reveal: boolean): FogState {
   const set = new Set(fog.revealed);
+  const explored = new Set(fog.explored ?? []);
   let changed = false;
+  let exploredChanged = false;
   for (const c of cells) {
     const k = cellKey(c);
     if (reveal && !set.has(k)) {
       set.add(k);
       changed = true;
-    } else if (!reveal && set.has(k)) {
-      set.delete(k);
-      changed = true;
+    } else if (!reveal) {
+      if (set.delete(k)) changed = true;
+      if (explored.delete(k)) exploredChanged = true;
     }
   }
-  return changed ? { ...fog, revealed: [...set] } : fog;
+  if (!changed && !exploredChanged) return fog;
+  return { ...fog, revealed: changed ? [...set] : fog.revealed, ...(exploredChanged ? { explored: [...explored] } : {}) };
 }
 
 export function revealAll(fog: FogState, imageW: number, imageH: number, g: GridConfig): FogState {
@@ -46,7 +49,7 @@ export function revealAll(fog: FogState, imageW: number, imageH: number, g: Grid
 }
 
 export function coverAll(fog: FogState): FogState {
-  return { ...fog, revealed: [] };
+  return { ...fog, revealed: [], ...(fog.explored ? { explored: [] } : {}) };
 }
 
 /** True when fog is on and none of the token's squares are revealed. */

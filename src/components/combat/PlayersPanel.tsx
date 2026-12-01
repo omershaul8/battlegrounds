@@ -62,6 +62,21 @@ export default function PlayersPanel({ scenario, store, image, connected, unsupp
         <input id="fog-enabled" type="checkbox" checked={fog.enabled} onChange={(e) => setFog({ ...fog, enabled: e.target.checked })} />
         Cover unexplored areas
       </label>
+      <label className="check">
+        <input id="fog-vision" type="checkbox" checked={!!fog.vision}
+          onChange={(e) => setFog({ ...fog, enabled: fog.enabled || e.target.checked, vision: e.target.checked })} />
+        Reveal what the party can see
+      </label>
+      {fog.enabled && fog.vision && (
+        <>
+          <p className="hint">
+            Tokens with vision (Party tokens by default) reveal what they can see; walls and closed doors block sight. Areas
+            seen earlier stay dimmed, and monsters show only while someone sees them. Draw walls with the Walls tool (W);
+            click a door with Move to open or close it.
+          </p>
+          <button onClick={() => setFog({ ...fog, explored: [] })} disabled={!fog.explored?.length}>Forget explored areas</button>
+        </>
+      )}
       {fog.enabled && (
         <>
           <div className="row">

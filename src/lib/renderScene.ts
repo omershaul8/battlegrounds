@@ -1,4 +1,4 @@
-import type { Cell, Camera, FogState, GridConfig, Point, Ruler, RulerRule, Template, Token, View } from '../types';
+import type { Cell, Camera, FogState, GridConfig, Point, Ruler, RulerRule, Template, Token, View, Wall } from '../types';
 import { imageToScreen } from './gridMath';
 import { gridToImage } from './snap';
 import { cubeSigns, handlePoint, templateDir } from './templates';
@@ -19,6 +19,8 @@ export interface SceneData {
   diagonalLimit: number | null;
   fog?: FogState;
   ruler: Ruler | null;
+  /** Only present on the DM screen. */
+  walls?: Wall[];
 }
 
 export type SceneSelection = { kind: 'token'; id: string } | { kind: 'template'; id: string } | null;
@@ -169,16 +171,70 @@ function drawFog(ctx: CanvasRenderingContext2D, fog: FogState, o: RenderOptions,
     ctx.rect(mx, my, mw, mh);
     ctx.clip();
   }
-  ctx.beginPath();
+  // Three states with token vision: seen now (clear), explored earlier (veiled), never seen (dark).
+  const explored = new Set(fog.vision ? fog.explored ?? [] : []);
+  const unknown = new Path2D();
+  const veiled = new Path2D();
   for (let y = b.y0; y <= b.y1; y++) {
     for (let x = b.x0; x <= b.x1; x++) {
-      if (revealed.has(cellKey({ x, y }))) continue;
+      const k = cellKey({ x, y });
+      if (revealed.has(k)) continue;
       const p = toScreen({ x, y });
       // Overlap by half a pixel so no seams show between fogged squares.
-      ctx.rect(p.x - 0.5, p.y - 0.5, cs + 1, cs + 1);
+      (explored.has(k) ? veiled : unknown).rect(p.x - 0.5, p.y - 0.5, cs + 1, cs + 1);
     }
   }
-  ctx.fill();
+  ctx.fill(unknown);
+  ctx.fillStyle = players ? 'rgba(11, 12, 16, 0.65)' : 'rgba(8, 10, 16, 0.28)';
+  ctx.fill(veiled);
+  ctx.restore();
+}
+
+/** Walls and doors, for the DM only. */
+function drawWalls(ctx: CanvasRenderingContext2D, walls: Wall[], toScreen: (p: Point) => Point, cs: number) {
+  const width = Math.max(3, Math.min(7, cs * 0.09));
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (const w of walls) {
+    const a = toScreen(w.a);
+    const b = toScreen(w.b);
+    if (w.door) {
+      // Doors: amber; solid with a hinge mark when closed, dashed when open.
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = width + 3;
+      ctx.setLineDash(w.open ? [width * 1.6, width * 1.4] : []);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = width;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (!w.open) {
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        ctx.fillStyle = '#111';
+        ctx.beginPath();
+        ctx.arc(mx, my, width * 0.9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(mx, my, width * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = width + 3;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+  }
   ctx.restore();
 }
 
@@ -296,6 +352,7 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
 
   // Fog goes over the map, areas and trails but under tokens, so the DM can still see and move them.
   if (opt.showFog && scene.fog?.enabled) drawFog(ctx, scene.fog, opt, grid, toScreen, cs);
+  if (opt.audience === 'dm' && opt.showFog && scene.walls?.length) drawWalls(ctx, scene.walls, toScreen, cs);
 
   // Tokens. Name and distance tags are drawn afterwards so neighbours never cover them.
   const tags: [string, number, number, string?][] = [];

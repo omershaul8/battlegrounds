@@ -1,5 +1,6 @@
 import { DEFAULT_PLAYERS, type Camera, type FogState, type GridConfig, type RulerRule, type Ruler, type Scenario, type Template, type Token } from '../types';
 import { NO_FOG, tokenUnderFog } from './fog';
+import { effectiveFog } from './vision';
 
 /** Everything the players screen needs to draw, with DM-only information removed. */
 export interface PlayerScene {
@@ -28,18 +29,31 @@ function publicToken(t: Token, shareTrails: boolean): Token {
     y: t.y,
     start: shareTrails ? t.start : { x: t.x, y: t.y },
     trail: shareTrails ? t.trail : [{ x: t.x, y: t.y }],
+    ...(t.vision ? { vision: t.vision } : {}),
   };
   if (!t.secretConditions && t.conditions?.length) out.conditions = t.conditions;
   return out;
 }
 
-export function toPlayerScene(s: Scenario, ui: { ruler: Ruler | null; camera: Camera | null }): PlayerScene {
+/**
+ * `visible` is what vision tokens see right now (from visibleCells); pass null when vision is off.
+ * With vision, other tokens are shown only while seen, and explored squares are sent for dimming.
+ */
+export function toPlayerScene(
+  s: Scenario,
+  ui: { ruler: Ruler | null; camera: Camera | null; visible?: Set<string> | null },
+): PlayerScene {
   const players = { ...DEFAULT_PLAYERS, ...s.players };
-  const fog = s.fog ?? NO_FOG;
+  const fog = effectiveFog(s.fog ?? NO_FOG, ui.visible ?? null);
   const revealed = new Set(fog.revealed);
+  const shown = (t: Token) => {
+    if (t.hidden) return false;
+    if (fog.enabled && fog.vision && t.vision?.on) return true; // the party always sees itself
+    return !tokenUnderFog(t, fog, revealed);
+  };
   return {
     grid: s.grid,
-    tokens: s.tokens.filter((t) => !t.hidden && !tokenUnderFog(t, fog, revealed)).map((t) => publicToken(t, players.shareTrails)),
+    tokens: s.tokens.filter(shown).map((t) => publicToken(t, players.shareTrails)),
     templates: s.templates.filter((t) => !t.hidden).map(({ hidden: _hidden, ...t }) => t),
     rulerRule: s.rulerRule,
     diagonalLimit: s.diagonalLimit,

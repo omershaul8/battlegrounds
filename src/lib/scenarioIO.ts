@@ -40,6 +40,7 @@ export function exportScenario(s: Scenario, mapDataUrl: string): string {
     diagonalLimit: s.diagonalLimit,
     fog: s.fog,
     players: s.players,
+    walls: s.walls,
   };
   return JSON.stringify(out);
 }
@@ -64,7 +65,18 @@ export function parseScenario(text: string): Scenario {
     rulerRule: d.rulerRule === '5-10-5' ? '5-10-5' : '5-5-5',
     diagonalLimit:
       d.diagonalLimit === null ? null : typeof d.diagonalLimit === 'number' && d.diagonalLimit >= 0 ? Math.floor(d.diagonalLimit) : DEFAULT_DIAGONAL_LIMIT,
-    fog: d.fog && Array.isArray(d.fog.revealed) ? { enabled: !!d.fog.enabled, revealed: d.fog.revealed.filter((k) => typeof k === 'string') } : undefined,
+    fog:
+      d.fog && Array.isArray(d.fog.revealed)
+        ? {
+            enabled: !!d.fog.enabled,
+            revealed: d.fog.revealed.filter((k) => typeof k === 'string'),
+            ...(d.fog.vision ? { vision: true } : {}),
+            ...(Array.isArray(d.fog.explored) ? { explored: d.fog.explored.filter((k) => typeof k === 'string') } : {}),
+          }
+        : undefined,
+    walls: Array.isArray(d.walls)
+      ? d.walls.filter((w) => w && typeof w.a?.x === 'number' && typeof w.a?.y === 'number' && typeof w.b?.x === 'number' && typeof w.b?.y === 'number')
+      : undefined,
     players: d.players ? { ...DEFAULT_PLAYERS, ...d.players } : undefined,
   };
 }

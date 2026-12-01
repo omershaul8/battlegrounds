@@ -85,6 +85,8 @@ export default function CombatSidebar(p: Props) {
     const auto = !name.trim();
     const spot = freeSpotNear(scenario.tokens, p.centerCell(), size);
     const t = newToken({ name: auto ? `${base} ${count}` : name.trim(), color, size, x: spot.x, y: spot.y, icon });
+    // Party tokens see by default (used when fog follows token vision).
+    if (color === PALETTE[0].color) t.vision = { on: true, rangeFt: null };
     // Number look-alike creatures once there are two or more, so they can be told apart on the map.
     const numbered = auto && icon && count > 1;
     if (numbered) t.label = String(count);
@@ -152,6 +154,20 @@ export default function CombatSidebar(p: Props) {
                 <input id="token-visible" type="checkbox" checked={!token.hidden} onChange={(e) => changeToken({ hidden: !e.target.checked })} />
                 Visible to players
               </label>
+              <div className="row vision-row">
+                <label className="check">
+                  <input id="token-vision" type="checkbox" checked={!!token.vision?.on}
+                    onChange={(e) => changeToken({ vision: { on: e.target.checked, rangeFt: token.vision?.rangeFt ?? null } })} />
+                  Has vision
+                </label>
+                {token.vision?.on && (
+                  <select id="token-vision-range" aria-label="Sight range" value={token.vision.rangeFt ?? ''}
+                    onChange={(e) => changeToken({ vision: { on: true, rangeFt: e.target.value ? Number(e.target.value) : null } })}>
+                    <option value="">Unlimited</option>
+                    {[30, 60, 90, 120].map((n) => <option key={n} value={n}>{n} ft</option>)}
+                  </select>
+                )}
+              </div>
               {!token.hidden && (
                 <>
                   <label>Name players see

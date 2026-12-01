@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import CombatCanvas, { type CombatApi, type FogMode, type Ruler, type Selection, type TemplateDraft, type Tool } from '../components/combat/CombatCanvas';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import CombatCanvas, { type CombatApi, type FogMode, type Ruler, type Selection, type TemplateDraft, type Tool, type WallMode } from '../components/combat/CombatCanvas';
+import { exploreFog, visibleCells } from '../lib/vision';
 import PlayersPanel from '../components/combat/PlayersPanel';
 import { usePlayersBroadcast } from '../hooks/usePlayersBroadcast';
 import type { Mode } from '../lib/settings';
-import { BRUSH_SIZES, NO_FOG } from '../lib/fog';
+import { BRUSH_SIZES, NO_FOG, mapCellBounds } from '../lib/fog';
 
 function stepBrush(n: number, dir: 1 | -1): number {
   const i = BRUSH_SIZES.indexOf(n as (typeof BRUSH_SIZES)[number]);
@@ -44,11 +45,31 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   const [dmCamera, setDmCamera] = useState<Camera | null>(null);
   const [pinned, setPinned] = useState<Camera | null>(null);
   const followDm = (scenario.players ?? DEFAULT_PLAYERS).followDm;
-  const { connected, unsupported } = usePlayersBroadcast(split, scenario, ruler, followDm ? dmCamera : pinned);
+  const [wallMode, setWallMode] = useState<WallMode>('wall');
+
+  // Token vision: what the party sees right now, and everything it has seen so far.
+  const fog = scenario.fog ?? NO_FOG;
+  const visionOn = split && fog.enabled && !!fog.vision;
+  const bounds = useMemo(() => mapCellBounds(image.naturalWidth, image.naturalHeight, scenario.grid), [image, scenario.grid]);
+  const visible = useMemo(
+    () => (visionOn ? visibleCells(scenario, bounds) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visionOn, scenario.tokens, scenario.walls, scenario.rulerRule, bounds],
+  );
+  useEffect(() => {
+    if (!visible) return;
+    store.update((s) => {
+      const f = s.fog ?? NO_FOG;
+      const next = exploreFog(f, visible);
+      return next === f ? s : { ...s, fog: next };
+    });
+  }, [visible, store]);
+
+  const { connected, unsupported } = usePlayersBroadcast(split, scenario, ruler, followDm ? dmCamera : pinned, visible);
 
   // The fog tool only exists when someone else is watching.
   useEffect(() => {
-    if (!split && tool === 'fog') setTool('select');
+    if (!split && (tool === 'fog' || tool === 'walls')) setTool('select');
   }, [split, tool]);
 
   const chooseTool = (t: Tool) => {
@@ -118,6 +139,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           : k === 'r' ? () => setTool('ruler')
           : k === 'a' ? () => setTool('template')
           : k === 'f' && split ? () => chooseTool('fog')
+          : k === 'w' && split ? () => setTool('walls')
           : (k === '[' || k === ']') && tool === 'fog' ? () => setFogBrush((n) => stepBrush(n, k === ']' ? 1 : -1))
           : null;
         if (action) {
@@ -176,6 +198,8 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           fogMode={fogMode}
           fogBrush={fogBrush}
           onCamera={setDmCamera}
+          wallMode={wallMode}
+          visible={visible}
         />
         <ToolBar
           tool={tool}
@@ -185,6 +209,8 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           onFogMode={setFogMode}
           fogBrush={fogBrush}
           onFogBrush={setFogBrush}
+          wallMode={wallMode}
+          onWallMode={setWallMode}
           onUndo={store.undo}
           onRedo={store.redo}
           canUndo={store.canUndo}

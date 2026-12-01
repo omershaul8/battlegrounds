@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Camera, Cell, Point, Ruler, Scenario, Template, TemplateKind, Token, View } from '../../types';
+import type { Camera, Cell, Point, Ruler, Scenario, Template, TemplateKind, Token, View, Wall } from '../../types';
 import { screenToImage, imageToScreen } from '../../lib/gridMath';
 import { cellAt, gridToImage, imageToGrid, snapAngle, snapHalf } from '../../lib/snap';
 import { cellsInTemplate, handlePoint } from '../../lib/templates';
@@ -7,10 +7,13 @@ import { moveToken, uid } from '../../lib/scenario';
 import { HANDLE_R, cameraForView, drawScene } from '../../lib/renderScene';
 import { NO_FOG, brushCells, brushStroke, cellsInRect, paintFog } from '../../lib/fog';
 import { stepPath } from '../../lib/distance';
+import { snapWallPoint, wallAt } from '../../lib/walls';
+import { effectiveFog } from '../../lib/vision';
 import { useViewport } from '../../hooks/useViewport';
 import type { ScenarioStore } from '../../hooks/useScenario';
 
-export type Tool = 'select' | 'ruler' | 'template' | 'fog';
+export type Tool = 'select' | 'ruler' | 'template' | 'fog' | 'walls';
+export type WallMode = 'wall' | 'door' | 'erase';
 export type FogMode = 'reveal' | 'cover';
 export type Selection = { kind: 'token'; id: string } | { kind: 'template'; id: string } | null;
 export type { Ruler } from '../../types';
@@ -43,6 +46,9 @@ interface Props {
   fogMode: FogMode;
   /** Fog brush diameter in squares. */
   fogBrush: number;
+  wallMode: WallMode;
+  /** Squares token vision sees right now, or null when vision is off. */
+  visible: Set<string> | null;
   /** Reports what part of the map the DM is looking at. */
   onCamera?: (c: Camera) => void;
 }
@@ -84,7 +90,7 @@ function mapTemplate(s: Scenario, id: string, fn: (t: Template) => Template): Sc
 }
 
 export default function CombatCanvas(props: Props) {
-  const { image, store, scenario, tool, selection, onSelect, draft, onTemplateCreated, ruler, onRuler, apiRef, showFog, fogMode, fogBrush, onCamera } = props;
+  const { image, store, scenario, tool, selection, onSelect, draft, onTemplateCreated, ruler, onRuler, apiRef, showFog, fogMode, fogBrush, onCamera, wallMode, visible } = props;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { view, setView, size, fit, zoomBy } = useViewport(canvasRef, image);
   const grid = scenario.grid;
@@ -94,6 +100,16 @@ export default function CombatCanvas(props: Props) {
   const [fogRect, setFogRect] = useState<{ a: Cell; b: Cell; reveal: boolean } | null>(null);
   /** Square under the pointer while the fog tool is active, for the brush outline. */
   const [brushAt, setBrushAt] = useState<Cell | null>(null);
+  /** Walls tool: where the line being drawn continues from, and the corner under the pointer. */
+  const [chainStart, setChainStart] = useState<Point | null>(null);
+  const [wallHover, setWallHover] = useState<Point | null>(null);
+
+  useEffect(() => {
+    if (tool !== 'walls') {
+      setChainStart(null);
+      setWallHover(null);
+    }
+  }, [tool, wallMode]);
   const drag = useRef<Drag | null>(null);
   const imgCache = useRef(new Map<string, HTMLImageElement>());
   const [imgTick, setImgTick] = useState(0);
@@ -137,7 +153,8 @@ export default function CombatCanvas(props: Props) {
 
   useEffect(() => {
     const canvas = canvasRef.current!;
-    drawScene(canvas, { ...scenario, ruler }, {
+    const fog = scenario.fog ? effectiveFog(scenario.fog, visible) : undefined;
+    drawScene(canvas, { ...scenario, fog, ruler }, {
       image,
       view,
       size,
@@ -150,6 +167,33 @@ export default function CombatCanvas(props: Props) {
       draftCells: newTplCells,
       hoverToken,
     });
+    if (tool === 'walls' && wallHover) {
+      // Preview of the next wall segment.
+      const ctx = canvas.getContext('2d')!;
+      const h = toScreen(wallHover);
+      ctx.save();
+      ctx.strokeStyle = wallMode === 'door' ? '#f59e0b' : '#e879f9';
+      ctx.fillStyle = ctx.strokeStyle;
+      if (chainStart && wallMode !== 'erase') {
+        const a = toScreen(chainStart);
+        ctx.setLineDash([8, 6]);
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(h.x, h.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (wallMode !== 'erase') {
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
     if (tool === 'fog' && brushAt && !fogRect) {
       // Outline of the squares the brush will paint.
       const ctx = canvas.getContext('2d')!;
@@ -187,7 +231,7 @@ export default function CombatCanvas(props: Props) {
       ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
       ctx.restore();
     }
-  }, [image, view, grid, size, scenario, selection, tplCells, newTpl, newTplCells, ruler, imgTick, hoverToken, showFog, fogRect, brushAt, fogBrush, fogMode, tool]);
+  }, [image, view, grid, size, scenario, selection, tplCells, newTpl, newTplCells, ruler, imgTick, hoverToken, showFog, fogRect, brushAt, fogBrush, fogMode, tool, visible, wallHover, chainStart, wallMode]);
 
   // ---------- interaction ----------
   const local = (e: { clientX: number; clientY: number }): Point => {
@@ -211,6 +255,11 @@ export default function CombatCanvas(props: Props) {
       if ((tplCells.get(t.id) ?? []).some((k) => k.x === c.x && k.y === c.y)) return t;
     }
     return undefined;
+  };
+
+  const doorAt = (g: Point): Wall | undefined => {
+    const tol = Math.max(0.15, 10 / (grid.cellSize * view.scale));
+    return wallAt((scenario.walls ?? []).filter((w) => w.door), g, tol);
   };
 
   const selectedTemplate = selection?.kind === 'template' ? scenario.templates.find((t) => t.id === selection.id) : undefined;
@@ -237,7 +286,36 @@ export default function CombatCanvas(props: Props) {
     const g = toGrid(p);
     (e.target as Element).setPointerCapture(e.pointerId);
 
+    // Right-click ends a wall line; otherwise right/middle drag pans.
+    if (e.button === 2 && tool === 'walls' && chainStart) {
+      setChainStart(null);
+      return;
+    }
     if (e.button !== 0) return startPan(p);
+
+    if (tool === 'walls') {
+      const tol = Math.max(0.15, 10 / (grid.cellSize * view.scale)); // about 10 px, in squares
+      const near = wallAt(scenario.walls, g, tol);
+      if (wallMode === 'erase') {
+        if (near) store.change((s) => ({ ...s, walls: (s.walls ?? []).filter((w) => w.id !== near.id) }));
+        return;
+      }
+      if (wallMode === 'door' && near && !chainStart) {
+        store.change((s) => ({ ...s, walls: (s.walls ?? []).map((w) => (w.id === near.id ? { ...w, door: !w.door, open: false } : w)) }));
+        return;
+      }
+      const pt = snapWallPoint(g, e.altKey);
+      if (chainStart && pt.x === chainStart.x && pt.y === chainStart.y) {
+        setChainStart(null); // clicking the last corner again ends the line
+        return;
+      }
+      if (chainStart) {
+        const wall: Wall = { id: uid(), a: chainStart, b: pt, ...(wallMode === 'door' ? { door: true, open: false } : {}) };
+        store.change((s) => ({ ...s, walls: [...(s.walls ?? []), wall] }));
+      }
+      setChainStart(pt);
+      return;
+    }
 
     if (tool === 'ruler') {
       const a = cellAt(g);
@@ -291,6 +369,11 @@ export default function CombatCanvas(props: Props) {
       drag.current = { kind: 'token', id: tok.id, grab: { x: g.x - tok.x, y: g.y - tok.y } };
       return;
     }
+    const door = showFog ? doorAt(g) : undefined;
+    if (door) {
+      store.change((s) => ({ ...s, walls: (s.walls ?? []).map((w) => (w.id === door.id ? { ...w, open: !w.open } : w)) }));
+      return;
+    }
     const tpl = templateAt(g);
     if (tpl) {
       store.checkpoint();
@@ -311,7 +394,13 @@ export default function CombatCanvas(props: Props) {
         const c = cellAt(g);
         setBrushAt((b) => (b && b.x === c.x && b.y === c.y ? b : c));
       }
-      if (tool === 'select') setHoverCursor(handleAt(p) ? 'pointer' : tokenAt(g) || templateAt(g) ? 'move' : null);
+      if (tool === 'walls') {
+        const h = snapWallPoint(g, e.altKey);
+        setWallHover((w) => (w && w.x === h.x && w.y === h.y ? w : h));
+      }
+      if (tool === 'select') {
+        setHoverCursor(handleAt(p) || (showFog && doorAt(g) && !tokenAt(g)) ? 'pointer' : tokenAt(g) || templateAt(g) ? 'move' : null);
+      }
       return;
     }
     if (hoverToken) setHoverToken(null);
@@ -389,7 +478,7 @@ export default function CombatCanvas(props: Props) {
   };
 
   const cursor =
-    tool === 'ruler' || tool === 'template' || tool === 'fog'
+    tool === 'ruler' || tool === 'template' || tool === 'fog' || tool === 'walls'
       ? 'crosshair'
       : drag.current?.kind === 'pan'
         ? 'grabbing'
@@ -407,7 +496,9 @@ export default function CombatCanvas(props: Props) {
       onPointerLeave={() => {
         setHoverToken(null);
         setBrushAt(null);
+        setWallHover(null);
       }}
+      onDoubleClick={() => tool === 'walls' && setChainStart(null)}
       onContextMenu={(e) => e.preventDefault()}
     />
   );
