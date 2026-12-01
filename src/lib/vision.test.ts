@@ -35,10 +35,25 @@ describe('walls', () => {
 describe('vision', () => {
   it('sees everything in an open room, limited by range', () => {
     expect(visibleCells(base({ tokens: [hero(5, 5)] }), B).size).toBe(100);
+    // 10 ft = 2 squares: a round area, so the corners of the 5×5 block are out of sight.
     const near = visibleCells(base({ tokens: [hero(5, 5, 10)] }), B);
-    expect(near.size).toBe(25); // 5-5-5: 2 squares in every direction
-    expect(near.has('7,7')).toBe(true);
+    expect(near.size).toBe(21);
+    expect(near.has('7,5')).toBe(true);
+    expect(near.has('7,6')).toBe(true);
+    expect(near.has('7,7')).toBe(false);
     expect(near.has('8,5')).toBe(false);
+    // 30 ft: 6 squares straight out, but only 4 diagonally.
+    const far = visibleCells(base({ tokens: [hero(0, 0, 30)] }), { x0: 0, y0: 0, x1: 12, y1: 12 });
+    expect(far.has('6,0')).toBe(true);
+    expect(far.has('7,0')).toBe(false);
+    expect(far.has('4,4')).toBe(true);
+    expect(far.has('5,5')).toBe(false);
+    // A Large creature sees from its whole body.
+    const ogre = { ...newToken({ name: 'Ogre', color: '#2f6fed', size: 2, x: 0, y: 0 }), vision: { on: true, rangeFt: 10 } };
+    const big = visibleCells(base({ tokens: [ogre] }), { x0: 0, y0: 0, x1: 12, y1: 12 });
+    expect(big.has('3,0')).toBe(true);
+    expect(big.has('3,1')).toBe(true);
+    expect(big.has('4,0')).toBe(false);
   });
 
   it('is blocked by walls and closed doors, not open doors', () => {

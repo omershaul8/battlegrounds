@@ -14,13 +14,16 @@ export function visionTokens(tokens: Token[]): Token[] {
   return tokens.filter((t) => t.vision?.on && !t.hidden);
 }
 
-/** Squares of distance (feet) from the nearest square of a token's footprint to `c`. */
-function feetFromFootprint(t: Token, c: Cell, rule: Scenario['rulerRule']): number {
-  const dx = Math.max(0, t.x - c.x, c.x - (t.x + t.size - 1));
-  const dy = Math.max(0, t.y - c.y, c.y - (t.y + t.size - 1));
-  const diag = Math.min(dx, dy);
-  const straight = Math.max(dx, dy) - diag;
-  return rule === '5-10-5' ? (straight + diag + Math.floor(diag / 2)) * 5 : (straight + diag) * 5;
+/**
+ * Straight-line distance in squares from the edge of a token's footprint to the centre of square `c`.
+ * Comparing it with the sight range gives a round area of vision that grows with the creature's size.
+ */
+function squaresFromFootprint(t: Token, c: Cell): number {
+  const cx = c.x + 0.5;
+  const cy = c.y + 0.5;
+  const dx = Math.max(0, t.x - cx, cx - (t.x + t.size));
+  const dy = Math.max(0, t.y - cy, cy - (t.y + t.size));
+  return Math.hypot(dx, dy);
 }
 
 const INSET = 0.35;
@@ -68,7 +71,7 @@ function clear(from: Point, to: Point, segs: Seg[]): boolean {
  * Squares any vision token can see right now. A square counts as seen when its centre or one of
  * four points near its corners has a clear line from the token's centre (walls and closed doors block).
  */
-export function visibleCells(s: Pick<Scenario, 'tokens' | 'walls' | 'rulerRule'>, bounds: CellBounds): Set<string> {
+export function visibleCells(s: Pick<Scenario, 'tokens' | 'walls'>, bounds: CellBounds): Set<string> {
   const out = new Set<string>();
   const segs = toSegs(s.walls);
   for (const t of visionTokens(s.tokens)) {
@@ -85,7 +88,7 @@ export function visibleCells(s: Pick<Scenario, 'tokens' | 'walls' | 'rulerRule'>
           out.add(k);
           continue;
         }
-        if (range !== null && feetFromFootprint(t, { x, y }, s.rulerRule) > range) continue;
+        if (range !== null && squaresFromFootprint(t, { x, y }) > range / 5 + 1e-9) continue;
         if (SAMPLES.some((p) => clear(eye, { x: x + p.x, y: y + p.y }, near))) out.add(k);
       }
     }
