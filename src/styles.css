@@ -149,3 +149,4 @@ button.mini.x { color: var(--muted); }
 @keyframes dice-pop { from { transform: scale(.6); opacity: .3; } to { transform: scale(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .dice-result .total { animation: none; } }
 @media (max-width: 760px) { .dice-tray { left: 8px; right: 8px; bottom: 8px; width: auto; max-height: calc(100% - 100px); } }
+.icon-groups input[type=search] { width: 100%; padding: 6px 8px; background: var(--surface); color: inherit; border: 1px solid #333844; border-radius: 4px; font: inherit; }

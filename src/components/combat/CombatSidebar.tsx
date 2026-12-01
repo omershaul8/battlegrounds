@@ -76,7 +76,8 @@ export default function CombatSidebar(p: Props) {
     template && store.change((s) => ({ ...s, templates: s.templates.map((t) => (t.id === template.id ? { ...t, ...patch } : t)) }));
 
   const addToken = () => {
-    const base = getIcon(icon)?.label ?? PALETTE.find((x) => x.color === color)?.name ?? 'Token';
+    // "Fairy / pixie" names tokens "Fairy 1", "Fairy 2"...
+    const base = getIcon(icon)?.label.split(' / ')[0] ?? PALETTE.find((x) => x.color === color)?.name ?? 'Token';
     const count = scenario.tokens.filter((t) => t.name === base || t.name.startsWith(`${base} `)).length + 1;
     const auto = !name.trim();
     const spot = freeSpotNear(scenario.tokens, p.centerCell(), size);

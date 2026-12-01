@@ -9,6 +9,7 @@ describe('token icons', () => {
       expect(i.path).toMatch(/^[Mm]/);
     }
     for (const g of ICON_GROUPS) expect(TOKEN_ICONS.some((i) => i.group === g)).toBe(true);
+    expect(ICON_GROUPS).toContain('Mythical');
   });
   it('looks icons up by id', () => {
     expect(getIcon('horse-head')?.label).toBe('Horse');

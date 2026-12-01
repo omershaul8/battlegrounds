@@ -28,11 +28,15 @@ interface Props {
 
 export default function IconPicker({ id, value, color, onChange }: Props) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const current = getIcon(value);
   const pick = (icon: string | undefined) => {
     onChange(icon);
     setOpen(false);
+    setQuery('');
   };
+  const q = query.trim().toLowerCase();
+  const matches = q ? TOKEN_ICONS.filter((i) => i.label.toLowerCase().includes(q) || i.group.toLowerCase().includes(q)) : TOKEN_ICONS;
   return (
     <div className="icon-picker">
       <button type="button" id={id} className="icon-current" aria-expanded={open} aria-controls={`${id}-grid`} onClick={() => setOpen(!open)}>
@@ -42,16 +46,30 @@ export default function IconPicker({ id, value, color, onChange }: Props) {
       </button>
       {open && (
         <div className="icon-groups" id={`${id}-grid`}>
-          <div className="icon-grid">
-            <button type="button" className={`icon-opt${!value ? ' on' : ''}`} title="Initials only" aria-label="Initials only" aria-pressed={!value} onClick={() => pick(undefined)}>
-              <TokenGlyph color={color} size={30} />
-            </button>
-          </div>
-          {ICON_GROUPS.map((g) => (
+          <input id={`${id}-search`} type="search" placeholder="Search shapes, e.g. dragon" autoFocus value={query}
+            aria-label="Search shapes" onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                if (matches[0]) pick(matches[0].id);
+              } else if (e.key === 'Escape') {
+                setOpen(false);
+                setQuery('');
+              }
+            }} />
+          {!q && (
+            <div className="icon-grid">
+              <button type="button" className={`icon-opt${!value ? ' on' : ''}`} title="Initials only" aria-label="Initials only" aria-pressed={!value} onClick={() => pick(undefined)}>
+                <TokenGlyph color={color} size={30} />
+              </button>
+            </div>
+          )}
+          {q && matches.length === 0 && <p className="hint">No shapes match “{query.trim()}”.</p>}
+          {ICON_GROUPS.filter((g) => matches.some((i) => i.group === g)).map((g) => (
             <div key={g}>
               <h3>{g}</h3>
               <div className="icon-grid">
-                {TOKEN_ICONS.filter((i) => i.group === g).map((i) => (
+                {matches.filter((i) => i.group === g).map((i) => (
                   <button type="button" key={i.id} className={`icon-opt${value === i.id ? ' on' : ''}`} title={i.label} aria-label={i.label}
                     aria-pressed={value === i.id} onClick={() => pick(i.id)}>
                     <TokenGlyph icon={i.id} color={color} size={30} />
