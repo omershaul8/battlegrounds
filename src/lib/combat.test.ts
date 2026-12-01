@@ -147,6 +147,10 @@ describe('scenario files', () => {
     expect(back.rulerRule).toBe('5-10-5');
     expect(back.diagonalLimit).toBeNull();
     expect(parseScenario(exportScenario({ ...s, diagonalLimit: 2 }, dataUrl)).diagonalLimit).toBe(2);
+    expect(back.fog).toBeUndefined();
+    const fogged = parseScenario(exportScenario({ ...s, fog: { enabled: true, revealed: ['1,2'] }, players: { followDm: false, shareRuler: true, shareTrails: false } }, dataUrl));
+    expect(fogged.fog).toEqual({ enabled: true, revealed: ['1,2'] });
+    expect(fogged.players).toEqual({ followDm: false, shareRuler: true, shareTrails: false });
     expect(back.map.blob.size).toBe(8);
   });
 

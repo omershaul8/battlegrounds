@@ -1,0 +1,170 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Point, View } from '../types';
+import type { PlayerScene } from '../lib/playerView';
+import { cellsInTemplate } from '../lib/templates';
+import { drawScene, viewForCamera } from '../lib/renderScene';
+import { useViewport } from '../hooks/useViewport';
+import { createLocalChannel } from '../sync/localChannel';
+import { HEARTBEAT_MS, TIMEOUT_MS } from '../sync/transport';
+import { uid } from '../lib/scenario';
+
+type Status = 'waiting' | 'live' | 'lost' | 'unsupported';
+
+function PlayersCanvas({ image, scene }: { image: HTMLImageElement; scene: PlayerScene }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const local = useViewport(canvasRef, image);
+  const images = useRef(new Map<string, HTMLImageElement>());
+  const [imgTick, setImgTick] = useState(0);
+  const drag = useRef<{ start: Point; view: View } | null>(null);
+  const following = !!scene.camera;
+  const tplCells = useMemo(() => new Map(scene.templates.map((t) => [t.id, cellsInTemplate(t)])), [scene.templates]);
+
+  useEffect(() => {
+    for (const t of scene.tokens) {
+      if (t.image && !images.current.has(t.image)) {
+        const im = new Image();
+        im.onload = () => setImgTick((n) => n + 1);
+        im.src = t.image;
+        images.current.set(t.image, im);
+      }
+    }
+  }, [scene.tokens]);
+
+  // When the DM stops sharing a view, start from the whole map.
+  useEffect(() => {
+    if (!following) local.fit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [following]);
+
+  const { w, h } = local.size;
+  const view = following ? viewForCamera(scene.camera, image, w, h) : local.view;
+
+  useEffect(() => {
+    if (w === 0 || h === 0) return;
+    drawScene(canvasRef.current!, scene, {
+      image,
+      view,
+      size: local.size,
+      audience: 'players',
+      showFog: true,
+      tplCells,
+      images: images.current,
+    });
+  }, [scene, image, view.x, view.y, view.scale, w, h, tplCells, imgTick]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      data-testid="players-canvas"
+      style={{ cursor: following ? 'default' : 'grab' }}
+      onPointerDown={(e) => {
+        if (following) return;
+        (e.target as Element).setPointerCapture(e.pointerId);
+        drag.current = { start: { x: e.clientX, y: e.clientY }, view: local.view };
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d || following) return;
+        local.setView({ ...d.view, x: d.view.x + e.clientX - d.start.x, y: d.view.y + e.clientY - d.start.y });
+      }}
+      onPointerUp={() => (drag.current = null)}
+      onPointerCancel={() => (drag.current = null)}
+    />
+  );
+}
+
+/** The players screen: shows only what the DM screen sends. Never reads the DM's saved data. */
+export default function PlayersPage() {
+  const [status, setStatus] = useState<Status>('waiting');
+  const [scene, setScene] = useState<PlayerScene | null>(null);
+  const [image, setImage] = useState<HTMLImageElement | null>(null);
+  const mapId = useRef<string | null>(null);
+  const lastHeard = useRef(0);
+
+  useEffect(() => {
+    document.title = 'Battlegrounds – Players';
+    const t = createLocalChannel();
+    if (!t) {
+      setStatus('unsupported');
+      return;
+    }
+    const screen = uid();
+    let objectUrl: string | null = null;
+    const off = t.subscribe((m) => {
+      if (m.type === 'hello' || m.type === 'bye') return;
+      lastHeard.current = Date.now();
+      if (m.type === 'dm-closed') {
+        setStatus('lost');
+        return;
+      }
+      if (m.type === 'map' && m.mapId !== mapId.current) {
+        mapId.current = m.mapId;
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        objectUrl = URL.createObjectURL(m.blob);
+        const img = new Image();
+        img.onload = () => setImage(img);
+        img.src = objectUrl;
+      } else if (m.type === 'scene') {
+        setScene(m.scene);
+        setStatus('live');
+      } else if (m.type === 'heartbeat') {
+        // A DM screen that came back answers our next periodic hello with the full state.
+        setStatus((s) => (s === 'lost' ? 'waiting' : s));
+      }
+    });
+    t.send({ type: 'hello', screen });
+    const ping = setInterval(() => {
+      t.send({ type: 'hello', screen });
+      if (lastHeard.current && Date.now() - lastHeard.current > TIMEOUT_MS) setStatus('lost');
+    }, HEARTBEAT_MS);
+    const onUnload = () => t.send({ type: 'bye', screen });
+    window.addEventListener('pagehide', onUnload);
+    return () => {
+      window.removeEventListener('pagehide', onUnload);
+      clearInterval(ping);
+      off();
+      t.send({ type: 'bye', screen });
+      t.close();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const fullscreen = () => {
+    const el = document.documentElement;
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    else el.requestFullscreen?.().catch(() => {});
+  };
+
+  // After the first picture arrives, keep showing it even if the DM screen goes away, so the TV never goes blank.
+  const ready = (status === 'live' || status === 'lost') && scene && image;
+
+  return (
+    <div className="players-page">
+      {ready && <PlayersCanvas image={image} scene={scene} />}
+      {!ready && (
+        <div className="players-wait" role="status">
+          <h1>Battlegrounds</h1>
+          {status === 'unsupported' ? (
+            <p>This browser can't link two windows. Try a current version of Chrome, Edge, Firefox or Safari.</p>
+          ) : status === 'lost' ? (
+            <>
+              <p><strong>Lost connection to the DM screen.</strong></p>
+              <p className="hint">This window reconnects by itself when the DM screen is open again in split-screen mode.</p>
+            </>
+          ) : (
+            <>
+              <p><strong>Waiting for the DM screen…</strong></p>
+              <p className="hint">Open Battlegrounds in split-screen mode in another window of this browser. This screen updates by itself.</p>
+            </>
+          )}
+        </div>
+      )}
+      {ready && status === 'live' && <span className="players-badge">Players view</span>}
+      {ready && status === 'lost' && (
+        <span className="players-badge lost" role="status">Lost connection to the DM screen. Reconnects by itself.</span>
+      )}
+      <button type="button" className="players-fullscreen" onClick={fullscreen} title="Full screen">Full screen</button>
+    </div>
+  );
+}

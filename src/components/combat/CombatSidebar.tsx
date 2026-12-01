@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_DIAGONAL_LIMIT, type RulerRule, type Scenario, type Template, type TemplateKind, type Token, type TokenSize } from '../../types';
 import type { Selection, TemplateDraft, Tool } from './CombatCanvas';
 import type { ScenarioStore } from '../../hooks/useScenario';
@@ -34,6 +34,9 @@ interface Props {
   onCopy: () => void;
   onImport: (file: File) => void;
   status: string;
+  /** Split/remote mode: show controls for what players see. */
+  split: boolean;
+  playersPanel: ReactNode;
 }
 
 function readPortrait(file: File): Promise<string> {
@@ -106,6 +109,7 @@ export default function CombatSidebar(p: Props) {
 
   return (
     <aside className="panel">
+      {p.playersPanel}
       <section>
         <h2>Add token</h2>
         <form className="stack" onSubmit={(e) => { e.preventDefault(); addToken(); }}>
@@ -142,6 +146,27 @@ export default function CombatSidebar(p: Props) {
               <input id="token-color" type="color" value={token.color} onChange={(e) => changeToken({ color: e.target.value })} />
             </label>
           </div>
+          {p.split && (
+            <div className="field player-vis">
+              <label className="check">
+                <input id="token-visible" type="checkbox" checked={!token.hidden} onChange={(e) => changeToken({ hidden: !e.target.checked })} />
+                Visible to players
+              </label>
+              {!token.hidden && (
+                <>
+                  <label>Name players see
+                    <input id="token-player-name" placeholder={`Same as name (${token.name})`} value={token.playerName ?? ''} {...trackEdit}
+                      onChange={(e) => editToken({ playerName: e.target.value })} />
+                  </label>
+                  <label className="check">
+                    <input id="token-secret-conditions" type="checkbox" checked={!!token.secretConditions}
+                      onChange={(e) => changeToken({ secretConditions: e.target.checked })} />
+                    Hide conditions from players
+                  </label>
+                </>
+              )}
+            </div>
+          )}
           <div className="field">
             <span>Shape</span>
             <IconPicker id="token-icon" value={token.icon} color={token.color} onChange={(i) => changeToken({ icon: i })} />
@@ -206,6 +231,12 @@ export default function CombatSidebar(p: Props) {
           </div>
           {template ? (
             <>
+              {p.split && (
+                <label className="check">
+                  <input id="area-visible" type="checkbox" checked={!template.hidden} onChange={(e) => changeTemplate({ hidden: !e.target.checked })} />
+                  Visible to players
+                </label>
+              )}
               <p className="stat">
                 Creatures inside: {affected.length ? <strong>{affected.map((t) => t.name).join(', ')}</strong> : 'none'}
               </p>
@@ -233,6 +264,7 @@ export default function CombatSidebar(p: Props) {
                   <button className={selection?.kind === 'token' && selection.id === t.id ? 'on' : ''} onClick={() => onSelect({ kind: 'token', id: t.id })}>
                     <TokenGlyph icon={t.icon} color={t.color} size={20} />
                     <span className="grow">{t.name}</span>
+                    {p.split && t.hidden && <span className="hidden-tag" title="Hidden from players">hidden</span>}
                     {!!t.conditions?.length && (
                       <span className="cond-dots" title={t.conditions.map((c) => describeCondition(c).label).join(', ')}>
                         {t.conditions.slice(0, 4).map((c) => (

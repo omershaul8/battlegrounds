@@ -150,3 +150,42 @@ button.mini.x { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .dice-result .total { animation: none; } }
 @media (max-width: 760px) { .dice-tray { left: 8px; right: 8px; bottom: 8px; width: auto; max-height: calc(100% - 100px); } }
 .icon-groups input[type=search] { width: 100%; padding: 6px 8px; background: var(--surface); color: inherit; border: 1px solid #333844; border-radius: 4px; font: inherit; }
+.players-page { position: fixed; inset: 0; background: #0b0c10; }
+.players-page canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.players-wait { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 24px max(16px, env(safe-area-inset-left, 0px)); }
+.players-wait h1 { font-size: 22px; margin: 0 0 8px; letter-spacing: .02em; }
+.players-wait p { margin: 0; max-width: 46ch; }
+.players-badge { position: absolute; top: 10px; left: 10px; font-size: 12px; padding: 4px 8px; border-radius: 999px; background: rgba(20,22,28,.8); border: 1px solid var(--line-strong); color: var(--muted); }
+.players-badge.lost { color: #ff9c9c; border-color: var(--danger); }
+.players-fullscreen { position: absolute; top: 8px; right: 8px; opacity: .55; }
+.players-fullscreen:hover { opacity: 1; }
+.mode-pill { padding: 4px 10px; border-radius: 999px; font-size: 13px; background: var(--surface-2); }
+.start { flex: 1; overflow-y: auto; display: flex; justify-content: center; padding: 40px max(16px, env(safe-area-inset-left, 0px)) 24px; }
+.start-inner { width: 100%; max-width: 880px; display: flex; flex-direction: column; gap: 8px; }
+.start h2 { font-size: 22px; margin: 0; text-wrap: balance; }
+.mode-cards { margin-top: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.mode-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; text-align: left; padding: 14px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line-strong); }
+.mode-card:hover:not(:disabled) { background: var(--surface-2); border-color: var(--accent-line); }
+.mode-card.on { border-color: var(--accent-line); box-shadow: 0 0 0 1px var(--accent-line) inset; }
+.mode-card:disabled { opacity: .6; }
+.mode-title { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mode-title .soon, .mode-title .current { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; }
+.mode-title .soon { background: #2a2f3b; color: var(--muted); }
+.mode-title .current { background: var(--accent); color: #fff; }
+.mode-summary { font-size: 13px; color: var(--muted); line-height: 1.45; }
+.mode-art { width: 100%; height: auto; max-width: 240px; }
+.mode-art .art-screen { fill: #12141a; stroke: #6b7280; stroke-width: 1.5; }
+.mode-art .art-map { fill: #c9b88a; opacity: .75; }
+.mode-art .art-link { stroke: var(--gold); stroke-width: 1.5; stroke-dasharray: 3 3; fill: none; }
+.mode-art .art-label { fill: var(--muted); font-size: 9px; text-anchor: middle; font-family: system-ui, sans-serif; }
+a.button { display: block; text-align: center; padding: 7px 10px; border-radius: 4px; border: 1px solid var(--line-strong); background: #343a4a; color: inherit; text-decoration: none; font: inherit; }
+a.button.primary { background: var(--accent); border-color: var(--accent-line); }
+a.button:hover { filter: brightness(1.1); }
+.players-panel h3 { font-size: 11px; font-weight: 600; color: var(--muted); margin: 4px 0 0; letter-spacing: .04em; text-transform: uppercase; }
+.players-panel code { font-size: 11px; background: #12141a; padding: 1px 4px; border-radius: 3px; }
+.conn { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.conn .dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; }
+.conn.on { color: var(--fg); }
+.conn.on .dot { background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,.2); }
+.player-vis { padding: 8px; border: 1px dashed var(--line-strong); border-radius: 6px; gap: 8px; }
+.hidden-tag { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: #2a2f3b; color: var(--muted); }

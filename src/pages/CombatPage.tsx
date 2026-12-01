@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import CombatCanvas, { type CombatApi, type Ruler, type Selection, type TemplateDraft, type Tool } from '../components/combat/CombatCanvas';
+import CombatCanvas, { type CombatApi, type FogMode, type Ruler, type Selection, type TemplateDraft, type Tool } from '../components/combat/CombatCanvas';
+import PlayersPanel from '../components/combat/PlayersPanel';
+import { usePlayersBroadcast } from '../hooks/usePlayersBroadcast';
+import type { Mode } from '../lib/settings';
+import { NO_FOG } from '../lib/fog';
 import CombatSidebar, { AREA_COLORS } from '../components/combat/CombatSidebar';
 import ToolBar from '../components/combat/ToolBar';
 import DiceTray from '../components/combat/DiceTray';
 import type { ScenarioStore } from '../hooks/useScenario';
-import type { Scenario } from '../types';
+import { DEFAULT_PLAYERS, type Camera, type Scenario } from '../types';
 import { blobToDataUrl, exportScenario } from '../lib/scenarioIO';
 
 interface Props {
@@ -13,13 +17,15 @@ interface Props {
   store: ScenarioStore;
   onImport: (file: File) => void;
   importStatus: string;
+  mode: Mode;
 }
 
 function fileName(name: string) {
   return `${name.trim().replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'scenario'}.battlegrounds.json`;
 }
 
-export default function CombatPage({ image, scenario, store, onImport, importStatus }: Props) {
+export default function CombatPage({ image, scenario, store, onImport, importStatus, mode }: Props) {
+  const split = mode === 'split';
   const [tool, setTool] = useState<Tool>('select');
   const [selection, setSelection] = useState<Selection>(null);
   const [draft, setDraft] = useState<TemplateDraft>({ kind: 'circle', sizeFt: 20, color: AREA_COLORS[0] });
@@ -28,6 +34,22 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   const [status, setStatus] = useState('');
   const [diceOpen, setDiceOpen] = useState(false);
   const api = useRef<CombatApi | null>(null);
+  const [fogMode, setFogMode] = useState<FogMode>('reveal');
+  const [dmCamera, setDmCamera] = useState<Camera | null>(null);
+  const [pinned, setPinned] = useState<Camera | null>(null);
+  const followDm = (scenario.players ?? DEFAULT_PLAYERS).followDm;
+  const { connected, unsupported } = usePlayersBroadcast(split, scenario, ruler, followDm ? dmCamera : pinned);
+
+  // The fog tool only exists when someone else is watching.
+  useEffect(() => {
+    if (!split && tool === 'fog') setTool('select');
+  }, [split, tool]);
+
+  const chooseTool = (t: Tool) => {
+    // Picking the fog tool turns fog on, starting with everything covered.
+    if (t === 'fog' && !scenario.fog?.enabled) store.change((s) => ({ ...s, fog: { ...(s.fog ?? NO_FOG), enabled: true } }));
+    setTool(t);
+  };
 
   useEffect(() => {
     if (tool !== 'ruler') setRuler(null);
@@ -55,8 +77,12 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   // Keyboard shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Ignore keys while typing; checkboxes and buttons keep focus after a click but don't take text.
       const el = e.target as HTMLElement;
-      if (el.closest('input, textarea, select')) return;
+      const typing =
+        !!el.closest('textarea, select, [contenteditable="true"]') ||
+        (el instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'range', 'color'].includes(el.type));
+      if (typing) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -85,6 +111,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           : k === 'v' ? () => setTool('select')
           : k === 'r' ? () => setTool('ruler')
           : k === 'a' ? () => setTool('template')
+          : k === 'f' && split ? () => chooseTool('fog')
           : null;
         if (action) {
           e.preventDefault();
@@ -94,7 +121,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [store, selection]);
+  }, [store, selection, split, scenario.fog?.enabled]);
 
   const json = () => exportScenario(scenario, mapDataUrl);
 
@@ -138,10 +165,16 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           ruler={ruler}
           onRuler={setRuler}
           apiRef={api}
+          showFog={split}
+          fogMode={fogMode}
+          onCamera={setDmCamera}
         />
         <ToolBar
           tool={tool}
-          onTool={setTool}
+          onTool={chooseTool}
+          split={split}
+          fogMode={fogMode}
+          onFogMode={setFogMode}
           onUndo={store.undo}
           onRedo={store.redo}
           canUndo={store.canUndo}
@@ -171,6 +204,21 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
         onCopy={onCopy}
         onImport={onImport}
         status={status}
+        split={split}
+        playersPanel={
+          split ? (
+            <PlayersPanel
+              scenario={scenario}
+              store={store}
+              image={image}
+              connected={connected}
+              unsupported={unsupported}
+              pinned={pinned}
+              onShowView={() => setPinned(dmCamera)}
+              onShowWholeMap={() => setPinned(null)}
+            />
+          ) : null
+        }
       />
     </div>
   );

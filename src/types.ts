@@ -44,6 +44,12 @@ export interface Token {
   icon?: string;
   /** Active status conditions, in the order they were added. */
   conditions?: TokenCondition[];
+  /** DM-only: not shown on the players screen. */
+  hidden?: boolean;
+  /** Name the players see instead of `name`. Empty means the real name. */
+  playerName?: string;
+  /** Players don't see this token's conditions. */
+  secretConditions?: boolean;
   size: TokenSize;
   /** Top-left square of the footprint. */
   x: number;
@@ -76,6 +82,8 @@ export interface Template {
   /** Direction in degrees, 0 = east, 90 = south (screen coordinates). */
   angle: number;
   color: string;
+  /** DM-only: not shown on the players screen. */
+  hidden?: boolean;
 }
 
 export interface Scenario {
@@ -87,6 +95,38 @@ export interface Scenario {
   rulerRule: RulerRule;
   /** Diagonal steps a token may take per turn; further diagonals are walked as L-shapes. null = no limit. */
   diagonalLimit: number | null;
+  /** Fog of war for the players screen. Absent means off. */
+  fog?: FogState;
+  /** What the players screen shows. Absent means DEFAULT_PLAYERS. */
+  players?: PlayersSettings;
+}
+
+export interface FogState {
+  enabled: boolean;
+  /** Revealed squares as "x,y" keys. */
+  revealed: string[];
+}
+
+export interface PlayersSettings {
+  /** The players screen shows what the DM is looking at. */
+  followDm: boolean;
+  shareRuler: boolean;
+  shareTrails: boolean;
+}
+
+export const DEFAULT_PLAYERS: PlayersSettings = { followDm: true, shareRuler: true, shareTrails: true };
+
+/** Part of the map shown on a screen, in map-image pixels. */
+export interface Camera {
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+}
+
+export interface Ruler {
+  a: Cell;
+  b: Cell;
 }
 
 export const DEFAULT_DIAGONAL_LIMIT = 1;

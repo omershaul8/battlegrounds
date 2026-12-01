@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Scenario, Template, Token } from '../types';
+import type { FogState, Scenario, Template, Token } from '../types';
 import { clearScenario, loadScenario, saveScenario } from '../lib/storage';
 
 interface Snapshot {
   tokens: Token[];
   templates: Template[];
+  fog: FogState | undefined;
 }
 
 const LIMIT = 200;
 
-/** Current scenario with autosave and undo/redo over tokens and templates. */
+/** Current scenario with autosave and undo/redo over tokens, templates and fog. */
 export function useScenario() {
   const [scenario, setScenario] = useState<Scenario | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -36,7 +37,7 @@ export function useScenario() {
   }, [scenario, loaded]);
 
   const snap = (): Snapshot | null =>
-    current.current ? { tokens: current.current.tokens, templates: current.current.templates } : null;
+    current.current ? { tokens: current.current.tokens, templates: current.current.templates, fog: current.current.fog } : null;
 
   /** Apply a change without recording history (live drags, typing, grid tweaks). */
   const update = useCallback((fn: (s: Scenario) => Scenario) => {
@@ -57,7 +58,7 @@ export function useScenario() {
   const settle = useCallback(() => {
     const top = past.current[past.current.length - 1];
     const s = current.current;
-    if (top && s && top.tokens === s.tokens && top.templates === s.templates) {
+    if (top && s && top.tokens === s.tokens && top.templates === s.templates && top.fog === s.fog) {
       past.current.pop();
       sync();
     }

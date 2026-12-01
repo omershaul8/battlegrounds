@@ -1,5 +1,5 @@
 import type { Scenario } from '../types';
-import { DEFAULT_DIAGONAL_LIMIT, DEFAULT_GRID } from '../types';
+import { DEFAULT_DIAGONAL_LIMIT, DEFAULT_GRID, DEFAULT_PLAYERS } from '../types';
 
 export interface ExportedScenario extends Omit<Scenario, 'map'> {
   app: 'battlegrounds';
@@ -38,6 +38,8 @@ export function exportScenario(s: Scenario, mapDataUrl: string): string {
     templates: s.templates,
     rulerRule: s.rulerRule,
     diagonalLimit: s.diagonalLimit,
+    fog: s.fog,
+    players: s.players,
   };
   return JSON.stringify(out);
 }
@@ -62,5 +64,7 @@ export function parseScenario(text: string): Scenario {
     rulerRule: d.rulerRule === '5-10-5' ? '5-10-5' : '5-5-5',
     diagonalLimit:
       d.diagonalLimit === null ? null : typeof d.diagonalLimit === 'number' && d.diagonalLimit >= 0 ? Math.floor(d.diagonalLimit) : DEFAULT_DIAGONAL_LIMIT,
+    fog: d.fog && Array.isArray(d.fog.revealed) ? { enabled: !!d.fog.enabled, revealed: d.fog.revealed.filter((k) => typeof k === 'string') } : undefined,
+    players: d.players ? { ...DEFAULT_PLAYERS, ...d.players } : undefined,
   };
 }

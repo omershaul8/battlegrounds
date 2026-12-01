@@ -1,17 +1,19 @@
 import { useEffect, useState } from 'react';
 import SetupPage from './pages/SetupPage';
+import StartPage from './pages/StartPage';
+import { loadMode, modeTitle, saveMode, type Mode } from './lib/settings';
 import CombatPage from './pages/CombatPage';
 import { useScenario } from './hooks/useScenario';
 import { DEFAULT_GRID, type GridConfig } from './types';
 import { newScenario } from './lib/scenario';
 import { parseScenario } from './lib/scenarioIO';
 
-type Route = 'setup' | 'combat';
+type Route = 'start' | 'setup' | 'combat';
 
 function useHashRoute(): [Route | null, (r: Route) => void] {
   const read = (): Route | null => {
     const h = window.location.hash.replace(/^#\/?/, '');
-    return h === 'setup' || h === 'combat' ? h : null;
+    return h === 'start' || h === 'setup' || h === 'combat' ? h : null;
   };
   const [route, setRoute] = useState<Route | null>(read);
   useEffect(() => {
@@ -50,10 +52,25 @@ export default function App() {
   const image = useBlobImage(scenario?.map.blob);
   const [route, go] = useHashRoute();
   const [importStatus, setImportStatus] = useState('');
+  const [mode, setMode] = useState<Mode | null>(loadMode);
+
+  // People who used the app before modes existed keep working in one-screen mode.
+  useEffect(() => {
+    if (store.loaded && !mode && scenario) {
+      saveMode('local');
+      setMode('local');
+    }
+  }, [store.loaded, mode, scenario]);
 
   if (!store.loaded) return null;
 
-  const page: Route = scenario && route !== 'setup' ? 'combat' : 'setup';
+  const page: Route = !mode || route === 'start' ? 'start' : scenario && route !== 'setup' ? 'combat' : 'setup';
+
+  const chooseMode = (m: Mode) => {
+    saveMode(m);
+    setMode(m);
+    go(scenario ? 'combat' : 'setup');
+  };
 
   const onFile = (file: File) => {
     store.replace(newScenario(file.name, file, { ...DEFAULT_GRID }));
@@ -78,18 +95,25 @@ export default function App() {
       <header className="top">
         <h1>Battlegrounds</h1>
         <nav className="tabs" aria-label="Pages">
-          <button className={page === 'setup' ? 'on' : ''} aria-current={page === 'setup' ? 'page' : undefined} onClick={() => go('setup')}>
+          <button className={page === 'setup' ? 'on' : ''} disabled={!mode} aria-current={page === 'setup' ? 'page' : undefined} onClick={() => go('setup')}>
             1. Map &amp; grid
           </button>
           <button className={page === 'combat' ? 'on' : ''} aria-current={page === 'combat' ? 'page' : undefined}
-            disabled={!scenario} title={scenario ? undefined : 'Upload a map first'} onClick={() => go('combat')}>
+            disabled={!scenario || !mode} title={scenario ? undefined : 'Upload a map first'} onClick={() => go('combat')}>
             2. Combat
           </button>
         </nav>
         <span className="hint grow-right">{scenario?.name}</span>
+        {mode && page !== 'start' && (
+          <button type="button" className="mode-pill" onClick={() => go('start')} title="Change how you're playing">
+            {modeTitle(mode)} <span className="hint">· Change</span>
+          </button>
+        )}
       </header>
-      {page === 'combat' && scenario && image ? (
-        <CombatPage image={image} scenario={scenario} store={store} onImport={onImport} importStatus={importStatus} />
+      {page === 'start' ? (
+        <StartPage current={mode} onChoose={chooseMode} />
+      ) : page === 'combat' && scenario && image ? (
+        <CombatPage image={image} scenario={scenario} store={store} onImport={onImport} importStatus={importStatus} mode={mode ?? 'local'} />
       ) : page === 'combat' ? null : (
         <>
           <SetupPage

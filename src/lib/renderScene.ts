@@ -1,0 +1,439 @@
+import type { Cell, Camera, FogState, GridConfig, Point, Ruler, RulerRule, Template, Token, View } from '../types';
+import { imageToScreen } from './gridMath';
+import { gridToImage } from './snap';
+import { cubeSigns, handlePoint, templateDir } from './templates';
+import { gridDistanceFt, pathDistanceFt, stepPathLimited } from './distance';
+import { initials } from './scenario';
+import { getIcon } from './tokenIcons';
+import { describe as describeCondition, type ConditionView } from './conditions';
+import { contrastText, drawGrid, drawMap, drawTag, prepareCanvas } from './draw';
+import { fitView } from './gridMath';
+import { cellKey, mapCellBounds } from './fog';
+
+/** What to draw. The DM builds this from the scenario; the players screen receives it. */
+export interface SceneData {
+  grid: GridConfig;
+  tokens: Token[];
+  templates: Template[];
+  rulerRule: RulerRule;
+  diagonalLimit: number | null;
+  fog?: FogState;
+  ruler: Ruler | null;
+}
+
+export type SceneSelection = { kind: 'token'; id: string } | { kind: 'template'; id: string } | null;
+
+export interface RenderOptions {
+  image: HTMLImageElement;
+  view: View;
+  size: { w: number; h: number };
+  /** 'dm' shows hidden things faded and fog see-through; 'players' draws fog solid. */
+  audience: 'dm' | 'players';
+  /** Fog and hidden marks only matter when someone else is watching (split or remote mode). */
+  showFog: boolean;
+  tplCells: Map<string, Cell[]>;
+  images: Map<string, HTMLImageElement>;
+  selection?: SceneSelection;
+  draft?: Template | null;
+  draftCells?: Cell[];
+  hoverToken?: string | null;
+}
+
+export const HANDLE_R = 7;
+
+const conditionPaths = new Map<string, Path2D>();
+function cachedPath(d: string): Path2D {
+  let p = conditionPaths.get(d);
+  if (!p) {
+    p = new Path2D(d);
+    conditionPaths.set(d, p);
+  }
+  return p;
+}
+
+/** One round condition badge: colored disc with an icon, or with text (exhaustion level, custom initial). */
+function drawBadge(ctx: CanvasRenderingContext2D, v: ConditionView | { label: string; color: string; text: string }, x: number, y: number, br: number) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, br, 0, Math.PI * 2);
+  ctx.fillStyle = v.color;
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#111';
+  ctx.stroke();
+  const fg = contrastText(v.color);
+  if ('path' in v && v.path) {
+    const s = br * 1.45;
+    ctx.translate(x - s / 2, y - s / 2);
+    ctx.scale(s / 512, s / 512);
+    ctx.fillStyle = fg;
+    ctx.fill(cachedPath(v.path));
+  } else if (v.text) {
+    ctx.fillStyle = fg;
+    ctx.font = `800 ${br * (v.text.length > 1 ? 0.9 : 1.2)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(v.text, x, y + 0.5);
+  }
+  ctx.restore();
+}
+
+/** List of a token's conditions next to it, kept inside the canvas. */
+function drawConditionPopup(ctx: CanvasRenderingContext2D, views: ConditionView[], cx: number, cy: number, r: number, w: number, h: number) {
+  ctx.save();
+  ctx.font = '600 12px system-ui, sans-serif';
+  const rowH = 20;
+  const pad = 8;
+  const width = Math.max(...views.map((v) => ctx.measureText(v.label).width)) + pad * 2 + 22;
+  const height = views.length * rowH + pad * 2 - 4;
+  let x = cx + r + 12;
+  if (x + width > w - 4) x = cx - r - 12 - width;
+  const y = Math.min(Math.max(4, cy - r), h - height - 4);
+  ctx.fillStyle = 'rgba(12, 14, 20, 0.92)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x, y, width, height, 6);
+  ctx.fill();
+  ctx.stroke();
+  views.forEach((v, i) => {
+    const ry = y + pad + i * rowH + 6;
+    drawBadge(ctx, v, x + pad + 7, ry, 8);
+    ctx.fillStyle = '#fff';
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(v.label, x + pad + 20, ry + 0.5);
+  });
+  ctx.restore();
+}
+
+const iconPaths = new Map<string, Path2D>();
+function iconPath(id: string): Path2D | undefined {
+  const icon = getIcon(id);
+  if (!icon) return undefined;
+  let p = iconPaths.get(id);
+  if (!p) {
+    p = new Path2D(icon.path);
+    iconPaths.set(id, p);
+  }
+  return p;
+}
+
+/** A small "hidden from players" mark: an eye with a slash. */
+function drawHiddenMark(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#111';
+  ctx.fill();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = Math.max(1.2, r * 0.14);
+  ctx.beginPath();
+  ctx.ellipse(x, y, r * 0.62, r * 0.36, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.16, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x - r * 0.6, y + r * 0.6);
+  ctx.lineTo(x + r * 0.6, y - r * 0.6);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Fog over every unrevealed square of the map. Solid for players, see-through for the DM. */
+function drawFog(ctx: CanvasRenderingContext2D, fog: FogState, o: RenderOptions, grid: GridConfig, toScreen: (p: Point) => Point, cs: number) {
+  const { image, view } = o;
+  const revealed = new Set(fog.revealed);
+  const b = mapCellBounds(image.naturalWidth, image.naturalHeight, grid);
+  const players = o.audience === 'players';
+  const mx = view.x;
+  const my = view.y;
+  const mw = image.naturalWidth * view.scale;
+  const mh = image.naturalHeight * view.scale;
+  ctx.save();
+  ctx.fillStyle = players ? '#0b0c10' : 'rgba(8, 10, 16, 0.55)';
+  if (players) {
+    // Nothing outside the map is revealed either (spell areas can reach past its edge).
+    const { w, h } = o.size;
+    // Each band overlaps the map by a pixel so no seam shows at fractional edges.
+    ctx.fillRect(0, 0, w, Math.max(0, my + 1));
+    ctx.fillRect(0, my + mh - 1, w, Math.max(0, h - my - mh + 1));
+    ctx.fillRect(0, my, Math.max(0, mx + 1), mh);
+    ctx.fillRect(mx + mw - 1, my, Math.max(0, w - mx - mw + 1), mh);
+  } else {
+    // The DM sees the map through the fog; keep the tint on the map itself.
+    ctx.beginPath();
+    ctx.rect(mx, my, mw, mh);
+    ctx.clip();
+  }
+  ctx.beginPath();
+  for (let y = b.y0; y <= b.y1; y++) {
+    for (let x = b.x0; x <= b.x1; x++) {
+      if (revealed.has(cellKey({ x, y }))) continue;
+      const p = toScreen({ x, y });
+      // Overlap by half a pixel so no seams show between fogged squares.
+      ctx.rect(p.x - 0.5, p.y - 0.5, cs + 1, cs + 1);
+    }
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Screen view that shows `camera` inside a viewport of size w×h (letterboxed). */
+export function viewForCamera(camera: Camera | null, image: HTMLImageElement, w: number, h: number): View {
+  if (!camera) return fitView(image.naturalWidth, image.naturalHeight, w, h);
+  const scale = Math.min(w / camera.w, h / camera.h);
+  return { scale, x: w / 2 - camera.cx * scale, y: h / 2 - camera.cy * scale };
+}
+
+/** The part of the map a viewport shows, in image pixels. */
+export function cameraForView(view: View, w: number, h: number): Camera {
+  return { cx: (w / 2 - view.x) / view.scale, cy: (h / 2 - view.y) / view.scale, w: w / view.scale, h: h / view.scale };
+}
+
+export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: RenderOptions): void {
+  const { image, view } = opt;
+  const ctx = prepareCanvas(canvas, opt.size.w, opt.size.h);
+  const grid = scene.grid;
+  const toScreen = (gp: Point) => imageToScreen(gridToImage(gp, grid), view);
+  drawMap(ctx, image, view);
+  drawGrid(ctx, image, view, grid);
+  const cs = grid.cellSize * view.scale; // screen pixels per square
+  const sel = opt.selection ?? null;
+
+  const markHidden = opt.audience === 'dm' && opt.showFog;
+
+  const drawTemplate = (t: Template, cells: Cell[], selected: boolean) => {
+    const hidden = markHidden && !!t.hidden;
+    ctx.save();
+    ctx.fillStyle = t.color;
+    ctx.globalAlpha = hidden ? 0.14 : 0.28;
+    for (const c of cells) {
+      const p = toScreen(c);
+      ctx.fillRect(p.x, p.y, cs, cs);
+    }
+    ctx.globalAlpha = hidden ? 0.7 : 0.95;
+    ctx.strokeStyle = t.color;
+    ctx.lineWidth = selected ? 3 : 2;
+    if (hidden) ctx.setLineDash([6, 5]);
+    const o = toScreen(t.origin);
+    const n = (t.sizeFt / 5) * cs;
+    const d = templateDir(t);
+    const px = -d.y;
+    const py = d.x;
+    ctx.beginPath();
+    if (t.kind === 'circle') ctx.arc(o.x, o.y, n, 0, Math.PI * 2);
+    else if (t.kind === 'cube') {
+      const { sx, sy } = cubeSigns(t);
+      ctx.rect(o.x, o.y, sx * n, sy * n);
+    } else if (t.kind === 'cone') {
+      ctx.moveTo(o.x, o.y);
+      ctx.lineTo(o.x + d.x * n + (px * n) / 2, o.y + d.y * n + (py * n) / 2);
+      ctx.lineTo(o.x + d.x * n - (px * n) / 2, o.y + d.y * n - (py * n) / 2);
+      ctx.closePath();
+    } else {
+      const w = cs / 2;
+      ctx.moveTo(o.x + px * w, o.y + py * w);
+      ctx.lineTo(o.x + px * w + d.x * n, o.y + py * w + d.y * n);
+      ctx.lineTo(o.x - px * w + d.x * n, o.y - py * w + d.y * n);
+      ctx.lineTo(o.x - px * w, o.y - py * w);
+      ctx.closePath();
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    if (hidden) drawHiddenMark(ctx, o.x + 14, o.y + 14, 9);
+    if (selected) {
+      const h = toScreen(handlePoint(t));
+      for (const [p, fill] of [[o, '#fff'], [h, t.color]] as const) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, HANDLE_R, 0, Math.PI * 2);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#111';
+        ctx.stroke();
+      }
+      drawTag(ctx, `${t.sizeFt} ft ${t.kind}`, o.x, o.y - HANDLE_R - 14);
+    }
+    ctx.restore();
+  };
+
+  for (const t of scene.templates) {
+    drawTemplate(t, opt.tplCells.get(t.id) ?? [], sel?.kind === 'template' && sel.id === t.id);
+  }
+  if (opt.draft) drawTemplate(opt.draft, opt.draftCells ?? [], true);
+
+  // Movement trails.
+  for (const t of scene.tokens) {
+    if (t.trail.length < 2) continue;
+    const half = t.size / 2;
+    ctx.save();
+    if (markHidden && t.hidden) ctx.globalAlpha = 0.4;
+    const s = toScreen({ x: t.start.x + half, y: t.start.y + half });
+    ctx.globalAlpha *= 0.55;
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = t.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, (t.size * cs) / 2 * 0.85, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = markHidden && t.hidden ? 0.4 : 0.9;
+    ctx.lineWidth = Math.max(2, Math.min(5, cs * 0.08));
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    t.trail.forEach((c, i) => {
+      const p = toScreen({ x: c.x + half, y: c.y + half });
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Fog goes over the map, areas and trails but under tokens, so the DM can still see and move them.
+  if (opt.showFog && scene.fog?.enabled) drawFog(ctx, scene.fog, opt, grid, toScreen, cs);
+
+  // Tokens. Name and distance tags are drawn afterwards so neighbours never cover them.
+  const tags: [string, number, number, string?][] = [];
+  for (const t of scene.tokens) {
+    const c = toScreen({ x: t.x + t.size / 2, y: t.y + t.size / 2 });
+    const r = ((t.size * cs) / 2) * 0.88;
+    const selected = sel?.kind === 'token' && sel.id === t.id;
+    const hidden = markHidden && !!t.hidden;
+    ctx.save();
+    if (hidden) ctx.globalAlpha = 0.45;
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 6;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = t.color;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    const im = t.image ? opt.images.get(t.image) : undefined;
+    if (im && im.complete && im.naturalWidth > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r * 0.9, 0, Math.PI * 2);
+      ctx.clip();
+      const k = Math.max((2 * r) / im.naturalWidth, (2 * r) / im.naturalHeight);
+      ctx.drawImage(im, c.x - (im.naturalWidth * k) / 2, c.y - (im.naturalHeight * k) / 2, im.naturalWidth * k, im.naturalHeight * k);
+      ctx.restore();
+    } else if (t.icon && iconPath(t.icon)) {
+      const side = r * 1.3;
+      ctx.save();
+      ctx.translate(c.x - side / 2, c.y - side / 2);
+      ctx.scale(side / 512, side / 512);
+      ctx.fillStyle = contrastText(t.color);
+      ctx.fill(iconPath(t.icon)!);
+      ctx.restore();
+    } else {
+      const text = t.label || initials(t.name);
+      ctx.fillStyle = contrastText(t.color);
+      ctx.font = `700 ${Math.max(8, Math.min(r * 0.8, 40))}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, c.x, c.y + 1);
+    }
+    ctx.lineWidth = selected ? 3 : 2;
+    ctx.strokeStyle = selected ? '#ffd84a' : 'rgba(255,255,255,0.9)';
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+    ctx.stroke();
+    if (selected) {
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r + 5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (hidden) drawHiddenMark(ctx, c.x + r * 0.72, c.y + r * 0.72, Math.max(8, Math.min(r * 0.34, 12)));
+    if (t.label && (t.icon || t.image)) {
+      const br = Math.max(8, Math.min(r * 0.38, 14));
+      const bx = c.x - r * 0.72;
+      const by = c.y - r * 0.72;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fillStyle = '#111';
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = t.color;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = `700 ${br * (t.label.length > 1 ? 0.95 : 1.25)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(t.label, bx, by + 0.5);
+      ctx.restore();
+    }
+    // Condition badges run clockwise around the rim from the top; overflow collapses into "+N".
+    const conds = t.conditions ?? [];
+    const br = Math.max(7, Math.min(r * 0.3, 13));
+    if (conds.length) {
+      const step = (2 * br + 2) / r;
+      const fit = Math.max(3, Math.floor((Math.PI * 0.85) / step) + 1);
+      const shown = conds.length > fit ? conds.slice(0, fit - 1) : conds;
+      shown.forEach((k, i) => {
+        const a = -Math.PI / 2 + i * step;
+        drawBadge(ctx, describeCondition(k), c.x + Math.cos(a) * r, c.y + Math.sin(a) * r, br);
+      });
+      if (shown.length < conds.length) {
+        const a = -Math.PI / 2 + shown.length * step;
+        drawBadge(ctx, { label: '', color: '#1f2937', text: `+${conds.length - shown.length}` }, c.x + Math.cos(a) * r, c.y + Math.sin(a) * r, br);
+      }
+    }
+    if (cs >= 18) tags.push([t.name, c.x, c.y + r + 12]);
+    if (t.trail.length > 1) {
+      tags.push([`${pathDistanceFt(t.trail, scene.rulerRule)} ft`, c.x, c.y - r - (conds.length ? br + 12 : 12), '700 12px system-ui, sans-serif']);
+    }
+  }
+  for (const [text, x, y, font] of tags) drawTag(ctx, text, x, y, font);
+
+  // Ruler.
+  const ruler = scene.ruler;
+  if (ruler) {
+    const half = 0.5;
+    const route = [ruler.a, ...stepPathLimited(ruler.a, ruler.b, scene.diagonalLimit)];
+    ctx.save();
+    ctx.fillStyle = '#ffd84a';
+    ctx.globalAlpha = 0.22;
+    for (const c of route) {
+      const p = toScreen(c);
+      ctx.fillRect(p.x, p.y, cs, cs);
+    }
+    ctx.globalAlpha = 1;
+    const a = toScreen({ x: ruler.a.x + half, y: ruler.a.y + half });
+    const b = toScreen({ x: ruler.b.x + half, y: ruler.b.y + half });
+    ctx.strokeStyle = '#ffd84a';
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    // Follow the walked route so an L-shaped detour is visible.
+    ctx.beginPath();
+    route.forEach((c, i) => {
+      const p = toScreen({ x: c.x + half, y: c.y + half });
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.stroke();
+    for (const p of [a, b]) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffd84a';
+      ctx.fill();
+    }
+    ctx.restore();
+    drawTag(ctx, `${gridDistanceFt(ruler.a, ruler.b, scene.rulerRule, scene.diagonalLimit)} ft`, b.x, b.y - 20, '700 14px system-ui, sans-serif');
+  }
+
+  // Condition names for the hovered token, or else the selected one.
+  const popupId = opt.hoverToken ?? (sel?.kind === 'token' ? sel.id : null);
+  const pt = popupId ? scene.tokens.find((t) => t.id === popupId) : undefined;
+  if (pt?.conditions?.length) {
+    const c = toScreen({ x: pt.x + pt.size / 2, y: pt.y + pt.size / 2 });
+    drawConditionPopup(ctx, pt.conditions.map(describeCondition), c.x, c.y, ((pt.size * cs) / 2) * 0.88, opt.size.w, opt.size.h);
+  }
+}

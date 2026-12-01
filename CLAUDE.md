@@ -19,5 +19,8 @@ The user reviews changes on the artifact first and decides when GitHub is update
 ## Notes
 
 - The artifact viewer blocks downloads, `prompt()` and `confirm()`; use in-page UI. "Save file" only works on Pages; "Copy JSON" works in both.
-- Hash routes are plain names (`#setup`, `#combat`) so they survive in artifact links.
+- Hash routes are plain names (`#start`, `#setup`, `#combat`, `#players`) so they survive in artifact links.
+- `#players` is a separate app (see `src/main.tsx`) that never reads the DM's IndexedDB; it only draws the
+  `PlayerScene` the DM sends (`src/lib/playerView.ts`). Anything DM-only must be stripped there, and its tests
+  in `src/lib/players.test.ts` should cover it. Transport is `src/sync/transport.ts` (BroadcastChannel today).
 - Token icons come from game-icons.net (CC BY 3.0); keep the credit in the sidebar and README.
