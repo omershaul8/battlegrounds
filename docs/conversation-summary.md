@@ -130,10 +130,9 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-02)
-- Elevation feature (painting, token heights, 3D movement, wall heights, token-to-token measure with cover,
-  per-token climb speed) plus fixes (terrain climbing cost, straight-line distance, bigger badge, absolute/relative
-  toggle) are committed locally and on the artifact; **not pushed yet** (waiting for "push").
-- Before that: conditions popup on the players screen, initiative tracker, Party member setting (pushed/deployed).
+- Branch `claude/map-grid-alignment` and `main` are in sync and deployed to GitHub Pages; nothing unpushed.
+- Latest features: elevation (painting, token heights with absolute/above-ground toggle, 3D movement with climbing
+  cost, wall heights, token-to-token measure with straight line and cover, per-token climb speed).
 
 ## Backlog / ideas raised
 - Remote players (phase 2): PeerJS room code, players move their own tokens (DM authoritative), local cameras.
