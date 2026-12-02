@@ -3,6 +3,9 @@
 Browser tool (Vite + React + TypeScript, no backend) for illustrating D&D combat on uploaded maps.
 See README.md for features and commands.
 
+Project history, the user's working preferences, feature decisions and the backlog are kept in
+@docs/conversation-summary.md (loaded automatically). Keep its "Current state" and "Backlog" sections up to date.
+
 ## Release process
 
 The user reviews changes on the artifact first and decides when GitHub is updated.
