@@ -19,7 +19,8 @@ describe('initiative', () => {
   const goblin = tok('Goblin', '#d93a3a', { initBonus: 2 });
   const ogre = tok('Ogre', '#d93a3a', { initBonus: -1 });
 
-  it('starts with everyone and no turn', () => {
+  it('starts with everyone and no turn, forgetting discovered creatures', () => {
+    expect(startCombat(base([{ ...goblin, discovered: true }])).tokens[0].discovered).toBeUndefined();
     const s = startCombat(base([fighter, goblin]));
     expect(s.combat).toEqual({ round: 1, turn: null, order: [{ tokenId: 'Fighter', value: null }, { tokenId: 'Goblin', value: null }] });
     expect(endCombat(s).combat).toBeUndefined();
@@ -81,6 +82,20 @@ describe('initiative', () => {
     expect(names(addCombatant(s, 'Fighter'))).toEqual(['Fighter']);
   });
 
+  it('resets every trail when a new round starts', () => {
+    const walked = (t: Token, x: number): Token => ({ ...t, x, start: { x: 0, y: 0 }, trail: [{ x: 0, y: 0 }, { x, y: 0 }] });
+    let s = startCombat(base([fighter, goblin]));
+    s = nextTurn(nextTurn(s)); // Fighter, then Goblin (round 1)
+    s = { ...s, tokens: [walked(s.tokens[0], 1), walked(s.tokens[1], 1)] };
+    s = nextTurn(s); // wraps to round 2, Fighter's turn
+    expect(s.combat!.round).toBe(2);
+    expect(s.tokens.map((t) => t.trail)).toEqual([[{ x: 1, y: 0 }], [{ x: 1, y: 0 }]]);
+    // A turn change within a round only resets the creature whose turn starts.
+    s = { ...s, tokens: [walked(s.tokens[0], 2), s.tokens[1]] };
+    s = nextTurn(s); // Goblin
+    expect(s.tokens[0].trail).toHaveLength(2);
+  });
+
   it("resets a creature's trail and counts down its conditions at the start of its turn", () => {
     const moved = { ...goblin, x: 3, trail: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }], start: { x: 0, y: 0 },
       conditions: [{ id: 'poisoned', rounds: 1 }, { id: 'prone' }, { id: 'stunned', rounds: 2 }] };
@@ -132,7 +147,9 @@ describe('initiative on the players screen', () => {
 
   it('keeps discovered creatures by name when they go out of sight', () => {
     const known = { ...lurker, discovered: true, playerName: 'Shadowy figure', conditions: [{ id: 'poisoned' }], secretConditions: true };
-    let s = fogged(startCombat(base([hero, known])));
+    let s = fogged(startCombat(base([hero, { ...known, discovered: undefined }])));
+    // Seen by the players during this combat:
+    s = { ...s, tokens: s.tokens.map((t) => (t.id === 'Lurker' ? { ...t, discovered: true } : t)) };
     s = nextTurn(nextTurn(s)); // Lurker's turn, still under fog
     const p = toPlayerScene(s, { ruler: null, camera: null });
     expect(p.initiative!.entries.map((e) => [e.name, e.active])).toEqual([['Hero', false], ['Shadowy figure', true]]);

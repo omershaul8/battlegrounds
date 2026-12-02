@@ -13,8 +13,16 @@ export function liveOrder(s: Scenario): CombatEntry[] {
   return (s.combat?.order ?? []).filter((e) => ids.has(e.tokenId));
 }
 
+/**
+ * A new combat: everyone joins the order, and players forget which creatures they had discovered,
+ * so unknown monsters show as ??? again.
+ */
 export function startCombat(s: Scenario): Scenario {
-  return { ...s, combat: { round: 1, turn: null, order: s.tokens.map((t) => ({ tokenId: t.id, value: null })) } };
+  return {
+    ...s,
+    tokens: s.tokens.map(({ discovered: _d, ...t }) => t),
+    combat: { round: 1, turn: null, order: s.tokens.map((t) => ({ tokenId: t.id, value: null })) },
+  };
 }
 
 export function endCombat(s: Scenario): Scenario {
@@ -125,9 +133,11 @@ export function nextTurn(s: Scenario, skip?: SkipTurn): Scenario {
     const t = byId.get(order[j % n].tokenId)!;
     if (skip?.(t)) continue;
     const wrapped = !!s.combat.turn && j >= n;
+    // A new round starts everyone's movement afresh (like the New round button); the creature
+    // whose turn it is also gets its turn start (trail reset and timed conditions).
     return {
       ...s,
-      tokens: s.tokens.map((x) => (x.id === t.id ? beginTurn(x) : x)),
+      tokens: s.tokens.map((x) => (x.id === t.id ? beginTurn(x) : wrapped ? resetTrail(x) : x)),
       combat: { ...s.combat, order, turn: t.id, round: wrapped ? s.combat.round + 1 : s.combat.round },
     };
   }
