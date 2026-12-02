@@ -25,7 +25,7 @@ header.top h1 { font-size: 17px; margin: 0; letter-spacing: .02em; }
 .main { flex: 1; display: flex; min-height: 0; }
 .stage { flex: 1; position: relative; min-width: 0; overflow: hidden; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
-.panel { width: 300px; padding: 16px; background: var(--surface); border-left: 1px solid var(--line); overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
+.panel { width: 320px; padding: 16px; background: var(--surface); border-left: 1px solid var(--line); overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
 .panel section { display: flex; flex-direction: column; gap: 10px; }
 .panel section.card { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 8px; padding: 12px; }
 .panel label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
@@ -195,16 +195,29 @@ a.button:hover { filter: brightness(1.1); }
 .chip input.rounds { width: 4.2ch; padding: 1px 3px; font-size: 11px; text-align: center; background: var(--surface); border: 1px solid #333844; border-radius: 4px; color: inherit; }
 .initiative .init-head { display: flex; align-items: baseline; justify-content: space-between; }
 .initiative .round { font-weight: 700; color: var(--gold); font-variant-numeric: tabular-nums; }
-.init-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
-.init-list li { display: flex; align-items: center; gap: 4px; padding: 3px; border-radius: 6px; border: 1px solid transparent; }
+.init-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.init-list li { display: flex; align-items: center; gap: 6px; padding: 4px; border-radius: 6px; border: 1px solid transparent; }
 .init-list li.active { border-color: var(--gold); background: rgba(255, 216, 74, 0.08); }
 .init-list li.selected:not(.active) { border-color: var(--line-strong); }
-.init-list input.init-value { width: 5ch; padding: 3px 4px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
-.init-list input.init-bonus { width: 4.5ch; padding: 3px 4px; text-align: center; font-size: 12px; color: var(--muted); }
-.init-list .init-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 3px 5px; background: transparent; border-color: transparent; text-align: left; }
+.init-list li.skipped { opacity: .75; }
+/* Number boxes: large and readable, without spinner arrows eating the space. */
+.init-list input.init-value, .init-list input.init-bonus { -moz-appearance: textfield; appearance: textfield; text-align: center; font-variant-numeric: tabular-nums; padding: 5px 2px; }
+.init-list input.init-value::-webkit-inner-spin-button, .init-list input.init-bonus::-webkit-inner-spin-button,
+.init-list input.init-value::-webkit-outer-spin-button, .init-list input.init-bonus::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.init-list input.init-value { width: 46px; font-size: 18px; font-weight: 800; color: var(--fg); }
+.init-list input.init-bonus { width: 40px; font-size: 15px; font-weight: 600; color: var(--fg); }
+.init-list .init-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 3px 4px; background: transparent; border-color: transparent; text-align: left; font-size: 14px; }
 .init-list .init-name .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.init-list .name-col { display: flex; flex-direction: column; line-height: 1.2; }
+.init-list .name-col > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.init-list .skip-note { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .init-list .init-move { display: flex; flex-direction: column; }
-.init-list .init-move .mini { padding: 0 4px; line-height: 12px; font-size: 9px; }
+.init-list .init-move .mini { padding: 0 4px; line-height: 13px; font-size: 10px; }
+.init-cols { display: flex; align-items: center; gap: 6px; padding: 0 5px; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.init-cols span:first-child { width: 46px; text-align: center; }
+.init-cols span:nth-child(3) { width: 40px; text-align: center; }
+.init-cols .grow { flex: 1; padding-left: 4px; }
+.init-cols .init-cols-pad { width: 44px; }
 .init-legend { font-size: 11px; }
 .init-missing { display: flex; align-items: center; gap: 8px; }
 .init-missing .hint { flex: 1; }

@@ -106,32 +106,48 @@ function beginTurn(t: Token): Token {
   return { ...next, conditions };
 }
 
-/** Advance to the next creature; wrapping around starts a new round. */
-export function nextTurn(s: Scenario): Scenario {
+/** Creatures that keep their place in the order but don't get a turn (e.g. hidden from players). */
+export type SkipTurn = (t: Token) => boolean;
+
+/** In split screen, creatures hidden from players are skipped until they're made visible. */
+export const skipHidden: SkipTurn = (t) => !!t.hidden;
+
+/** Advance to the next creature that isn't skipped; wrapping around starts a new round. */
+export function nextTurn(s: Scenario, skip?: SkipTurn): Scenario {
   if (!s.combat) return s;
   const order = liveOrder(s);
-  if (!order.length) return s;
+  const n = order.length;
+  if (!n) return s;
+  const byId = new Map(s.tokens.map((t) => [t.id, t]));
   const i = s.combat.turn ? order.findIndex((e) => e.tokenId === s.combat!.turn) : -1;
-  const wraps = i >= order.length - 1;
-  const nextId = order[wraps ? 0 : i + 1].tokenId;
-  const round = s.combat.turn && wraps ? s.combat.round + 1 : s.combat.round;
-  return {
-    ...s,
-    tokens: s.tokens.map((t) => (t.id === nextId ? beginTurn(t) : t)),
-    combat: { ...s.combat, order, turn: nextId, round },
-  };
+  for (let k = 1; k <= n; k++) {
+    const j = i + k;
+    const t = byId.get(order[j % n].tokenId)!;
+    if (skip?.(t)) continue;
+    const wrapped = !!s.combat.turn && j >= n;
+    return {
+      ...s,
+      tokens: s.tokens.map((x) => (x.id === t.id ? beginTurn(x) : x)),
+      combat: { ...s.combat, order, turn: t.id, round: wrapped ? s.combat.round + 1 : s.combat.round },
+    };
+  }
+  return s; // everyone is skipped
 }
 
 /** Step back one turn (a correction: trails and conditions are left as they are; use Undo to revert a turn). */
-export function prevTurn(s: Scenario): Scenario {
+export function prevTurn(s: Scenario, skip?: SkipTurn): Scenario {
   if (!s.combat?.turn) return s;
   const order = liveOrder(s);
+  const n = order.length;
   const i = order.findIndex((e) => e.tokenId === s.combat!.turn);
   if (i < 0) return s;
-  const wraps = i === 0;
-  if (wraps && s.combat.round <= 1) return s;
-  return {
-    ...s,
-    combat: { ...s.combat, order, turn: order[wraps ? order.length - 1 : i - 1].tokenId, round: wraps ? s.combat.round - 1 : s.combat.round },
-  };
+  const byId = new Map(s.tokens.map((t) => [t.id, t]));
+  for (let k = 1; k < n; k++) {
+    const j = i - k;
+    if (j < 0 && s.combat.round <= 1) return s; // nothing before the first turn
+    const t = byId.get(order[((j % n) + n) % n].tokenId)!;
+    if (skip?.(t)) continue;
+    return { ...s, combat: { ...s.combat, order, turn: t.id, round: j < 0 ? s.combat.round - 1 : s.combat.round } };
+  }
+  return s;
 }

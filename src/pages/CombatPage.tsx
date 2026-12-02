@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import CombatCanvas, { type CombatApi, type FogMode, type Ruler, type Selection, type TemplateDraft, type Tool, type WallMode } from '../components/combat/CombatCanvas';
 import { exploreFog, visibleCells } from '../lib/vision';
-import { nextTurn, prevTurn } from '../lib/initiative';
+import { nextTurn, prevTurn, skipHidden } from '../lib/initiative';
 import InitiativePanel from '../components/combat/InitiativePanel';
 import PlayersPanel from '../components/combat/PlayersPanel';
 import { usePlayersBroadcast } from '../hooks/usePlayersBroadcast';
@@ -85,7 +85,9 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     api.current?.showCells(t.x, t.y, t.size, force);
   };
   const goTurn = (dir: 1 | -1) => {
-    const next = dir > 0 ? nextTurn(scenario) : prevTurn(scenario);
+    // Split screen: creatures hidden from players wait in the order without getting turns.
+    const skip = split ? skipHidden : undefined;
+    const next = dir > 0 ? nextTurn(scenario, skip) : prevTurn(scenario, skip);
     if (next === scenario) return;
     store.change(() => next);
     const id = next.combat?.turn;
@@ -280,6 +282,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
             onFocusToken={(id) => focusToken(id, true)}
             onNext={() => goTurn(1)}
             onPrev={() => goTurn(-1)}
+            split={split}
           />
         }
         playersPanel={

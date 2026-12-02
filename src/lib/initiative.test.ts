@@ -124,3 +124,32 @@ describe('initiative on the players screen', () => {
     expect(toPlayerScene(base([hero]), { ruler: null, camera: null }).initiative).toBeUndefined();
   });
 });
+
+describe('skipping creatures hidden from players', () => {
+  const a = tok('A', '#2f6fed');
+  const h = { ...tok('Hidden', '#d93a3a'), hidden: true };
+  const c = tok('C', '#d93a3a');
+  it('keeps their place but skips their turns until visible', async () => {
+    const { skipHidden } = await import('./initiative');
+    let s = startCombat(base([a, h, c]));
+    s = nextTurn(s, skipHidden);
+    expect(s.combat!.turn).toBe('A');
+    s = nextTurn(s, skipHidden);
+    expect(s.combat!.turn).toBe('C');
+    s = nextTurn(s, skipHidden);
+    expect([s.combat!.turn, s.combat!.round]).toEqual(['A', 2]);
+    expect(s.combat!.order.map((e) => e.tokenId)).toEqual(['A', 'Hidden', 'C']);
+    // Back from A in round 2 skips the hidden one too.
+    expect(prevTurn(s, skipHidden).combat!.turn).toBe('C');
+    // Made visible: it gets its turn.
+    s = { ...s, tokens: s.tokens.map((t) => (t.id === 'Hidden' ? { ...t, hidden: false } : t)) };
+    expect(nextTurn(s, skipHidden).combat!.turn).toBe('Hidden');
+    // Without the rule (one-screen mode) nobody is skipped.
+    expect(nextTurn(nextTurn(startCombat(base([a, h, c])))).combat!.turn).toBe('Hidden');
+  });
+  it('does nothing when everyone is skipped', async () => {
+    const { skipHidden } = await import('./initiative');
+    const s = startCombat(base([h]));
+    expect(nextTurn(s, skipHidden)).toBe(s);
+  });
+});

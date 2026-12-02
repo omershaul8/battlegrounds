@@ -15,9 +15,11 @@ interface Props {
   onFocusToken: (id: string) => void;
   onNext: () => void;
   onPrev: () => void;
+  /** Split screen: hidden creatures are skipped. */
+  split: boolean;
 }
 
-export default function InitiativePanel({ scenario, store, selection, onFocusToken, onNext, onPrev }: Props) {
+export default function InitiativePanel({ scenario, store, selection, onFocusToken, onNext, onPrev, split }: Props) {
   const combat = scenario.combat;
   if (!combat) {
     return (
@@ -51,20 +53,30 @@ export default function InitiativePanel({ scenario, store, selection, onFocusTok
       </div>
       {active && <p className="stat">Now: <strong>{active.name}</strong></p>}
 
+      <div className="init-cols" aria-hidden="true">
+        <span>Init</span>
+        <span className="grow">Creature</span>
+        <span>Bonus</span>
+        <span className="init-cols-pad" />
+      </div>
       <ol className="init-list">
         {order.map((e, i) => {
           const t = byId.get(e.tokenId)!;
           const isActive = e.tokenId === combat.turn;
           const isSelected = selection?.kind === 'token' && selection.id === t.id;
+          const skipped = split && !!t.hidden;
           return (
-            <li key={e.tokenId} className={`${isActive ? 'active' : ''}${isSelected ? ' selected' : ''}`}>
+            <li key={e.tokenId} className={`${isActive ? 'active' : ''}${isSelected ? ' selected' : ''}${skipped ? ' skipped' : ''}`}>
               <input className="init-value" type="number" value={e.value ?? ''} placeholder="–" aria-label={`Initiative for ${t.name}`}
                 title={e.roll ?? 'Initiative'} {...trackEdit}
                 onChange={(ev) => store.update((s) => setValue(s, t.id, ev.target.value === '' ? null : Number(ev.target.value)))} />
               <button className="init-name" onClick={() => onFocusToken(t.id)} title="Select and show on the map">
                 <TokenGlyph icon={t.icon} color={t.color} size={20} />
-                <span className={`grow${t.hidden ? ' is-hidden' : ''}`} title={t.hidden ? `${t.name} (hidden from players)` : t.name}>
-                  {t.name}
+                <span className="grow name-col">
+                  <span className={skipped ? 'is-hidden' : ''} title={skipped ? `${t.name}: hidden from players, so its turn is skipped` : t.name}>
+                    {t.name}
+                  </span>
+                  {skipped && <span className="skip-note">skipped</span>}
                 </span>
               </button>
               <input className="init-bonus" type="number" value={t.initBonus ?? 0} aria-label={`Initiative bonus for ${t.name}`}
@@ -79,7 +91,10 @@ export default function InitiativePanel({ scenario, store, selection, onFocusTok
           );
         })}
       </ol>
-      <p className="hint init-legend">Left: initiative · right: bonus. Ties go to the higher bonus; use ▲▼ to settle the rest.</p>
+      <p className="hint init-legend">
+        Ties go to the higher bonus; use ▲▼ to settle the rest.
+        {split && ' Creatures hidden from players keep their place but are skipped until you make them visible.'}
+      </p>
 
       {missing.length > 0 && (
         <div className="init-missing">
