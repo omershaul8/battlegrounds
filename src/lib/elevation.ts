@@ -122,12 +122,27 @@ const gap = (a0: number, a1: number, b0: number, b1: number) => Math.max(0, b0 -
  * Adjacent squares are 5 ft apart; a creature hovering just above another's head is also 5 ft away.
  */
 export function tokenDistanceFt(a: Token, b: Token, elev: ElevationMap, rule: RulerRule): number {
+  const { dx, dy, dz } = tokenGap(a, b, elev);
+  return moveCostFt(dx, dy, dz, rule);
+}
+
+/** Squares between two creatures across, down and up (nearest square to nearest square, 5 ft layers for height). */
+export function tokenGap(a: Token, b: Token, elev: ElevationMap): { dx: number; dy: number; dz: number } {
   const dx = gap(a.x, a.x + a.size - 1, b.x, b.x + b.size - 1);
   const dy = gap(a.y, a.y + a.size - 1, b.y, b.y + b.size - 1);
   const [az0, az1] = layers(elev, a);
   const [bz0, bz1] = layers(elev, b);
-  const dz = gap(az0, az1, bz0, bz1);
-  return moveCostFt(dx, dy, dz, rule);
+  return { dx, dy, dz: gap(az0, az1, bz0, bz1) };
+}
+
+/**
+ * True straight-line distance in feet for a gap, or null when it is a straight run along one axis (then the
+ * grid distance already is the straight line).
+ */
+export function straightLineFt(g: { dx: number; dy: number; dz: number }): number | null {
+  const axes = [g.dx, g.dy, g.dz].filter((n) => n > 0).length;
+  if (axes < 2) return null;
+  return Math.round(5 * Math.hypot(g.dx, g.dy, g.dz));
 }
 
 /** "↑10 ft", "↓5 ft" or "" for the height of b relative to a. */

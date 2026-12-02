@@ -56,11 +56,17 @@ export function moveToken(
   if (zAt && trail.some((p) => p.z === undefined)) trail = trail.map((p) => (p.z === undefined ? { ...p, z: zAt(p) } : p));
   const left = diagonalLimit === null ? null : Math.max(0, diagonalLimit - countDiagonals(trail));
   let at: Cell = { x: t.x, y: t.y };
+  // On foot, a change of ground height is climbed; a flying creature just moves up or down.
+  const walking = !t.elevation;
   const visit = (c: Cell, over: number) => {
     const z = zAt?.(c);
     const i = trail.findIndex((p) => p.x === c.x && p.y === c.y && p.z === z);
     if (i >= 0) trail = trail.slice(0, i + 1);
-    else trail.push({ x: c.x, y: c.y, ...(z !== undefined ? { z } : {}), ...(over > 0 ? { over } : {}) });
+    else {
+      const prevZ = trail[trail.length - 1]?.z;
+      const climb = walking && z !== undefined && prevZ !== undefined ? Math.abs(z - prevZ) : 0;
+      trail.push({ x: c.x, y: c.y, ...(z !== undefined ? { z } : {}), ...(over > 0 ? { over } : {}), ...(climb > 0 ? { climb } : {}) });
+    }
     at = c;
   };
   const check = (from: Cell, to: Cell): number | false => {

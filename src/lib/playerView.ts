@@ -21,6 +21,7 @@ export interface PlayerScene {
   /** Ground heights of squares players have seen (absent when the DM hides elevation). */
   elevation?: Record<string, number>;
   climbCost?: boolean;
+  elevationMode?: 'absolute' | 'relative';
 }
 
 export interface PlayerInitiative {
@@ -119,6 +120,7 @@ export function toPlayerScene(
     focusToken: focus?.id ?? null,
     ...(initiative ? { initiative } : {}),
     ...(elevation ? { elevation } : {}),
-    ...(s.climbCost ? { climbCost: true } : {}),
+    ...(s.climbCost === false ? { climbCost: false } : {}),
+    ...(s.elevationMode ? { elevationMode: s.elevationMode } : {}),
   };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { moveCostFt, pathDistanceFt, climbOverFt } from './distance';
-import { elevationRegions, heightEdges, paintElevation, tokenDistanceFt, tokenGround, tokenZ } from './elevation';
+import { moveCostFt, pathDistanceFt, climbExtraFt } from './distance';
+import { elevationRegions, heightEdges, paintElevation, straightLineFt, tokenDistanceFt, tokenGap, tokenGround, tokenZ } from './elevation';
 import { moveToken, newToken, setTokenElevation, tokenZAt } from './scenario';
 import { stepRule } from './walls';
 import { visibleCells } from './vision';
@@ -25,15 +25,18 @@ describe('3D distance', () => {
     const st = { diagonals: 0 };
     expect(moveCostFt(1, 1, 0, '5-10-5', st) + moveCostFt(0, 1, 1, '5-10-5', st)).toBe(15); // parity carries
   });
-  it('adds height changes on a trail, doubled when climbing costs double', () => {
-    const trail = [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 10 }, { x: 2, y: 0, z: 10 }];
-    expect(pathDistanceFt(trail, '5-5-5')).toBe(15);
-    expect(pathDistanceFt(trail, '5-5-5', { climbDouble: true })).toBe(25);
-    expect(pathDistanceFt(trail, '5-5-5', { climbDouble: true, climbFree: true })).toBe(15);
+  it('adds height changes on a trail, plus climbing cost when walked up', () => {
+    const flown = [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 10 }, { x: 2, y: 0, z: 10 }];
+    expect(pathDistanceFt(flown, '5-5-5')).toBe(15);
+    const walked = [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 10, climb: 10 }, { x: 2, y: 0, z: 10 }];
+    expect(pathDistanceFt(walked, '5-5-5')).toBe(25);
+    expect(pathDistanceFt(walked, '5-5-5', { climbFree: true })).toBe(15);
+    expect(pathDistanceFt(walked, '5-5-5', { climbing: false })).toBe(15);
     expect(pathDistanceFt([{ x: 0, y: 0 }, { x: 3, y: 0 }], '5-5-5')).toBe(15); // old trails unchanged
   });
   it('charges for climbing over low walls unless the creature has a climb speed', () => {
-    expect(climbOverFt(3)).toBe(10);
+    expect(climbExtraFt(0, 3)).toBe(10);
+    expect(climbExtraFt(5, 0)).toBe(5);
     const trail = [{ x: 0, y: 0 }, { x: 1, y: 0, over: 3 }];
     expect(pathDistanceFt(trail, '5-5-5')).toBe(15);
     expect(pathDistanceFt(trail, '5-5-5', { climbFree: true })).toBe(5);
@@ -82,7 +85,9 @@ describe('moving with heights', () => {
     const t = tok(0, 0);
     const moved = moveToken(t, 3, 0, null, undefined, tokenZAt(e, t));
     expect(moved.trail.map((p) => p.z)).toEqual([0, 0, 10, 0]);
-    expect(pathDistanceFt(moved.trail, '5-5-5')).toBe(25); // 5 + 10 (up 10 ft) + 10 (down 10 ft)
+    expect(moved.trail.map((p) => p.climb ?? 0)).toEqual([0, 0, 10, 10]);
+    expect(pathDistanceFt(moved.trail, "5-5-5")).toBe(45); // 5 + 10 (up 10 ft) + 10 (down) + 2 × 10 climbing
+    expect(pathDistanceFt(moved.trail, "5-5-5", { climbFree: true })).toBe(25);
   });
   it('flying up counts as movement and is undone by flying back down', () => {
     const t = tok(0, 0);
@@ -143,5 +148,20 @@ describe('cover (DMG grid method)', () => {
   it('three-quarters through an arrow slit', () => {
     const walls = [wall(2, -5, 2, 2.25), wall(2, 2.5, 2, 10)];
     expect(coverFromWalls(tok(0, 2), tok(4, 2), walls, undefined)).toBe('three-quarters');
+  });
+});
+
+describe('straight-line distance and flying over terrain', () => {
+  it('gives the straight line only off a single axis', () => {
+    expect(straightLineFt({ dx: 4, dy: 0, dz: 0 })).toBeNull();
+    expect(straightLineFt({ dx: 4, dy: 0, dz: 2 })).toBe(22);
+    expect(straightLineFt(tokenGap(tok(0, 0), tok(3, 3), undefined))).toBe(21);
+  });
+  it('a flyer crossing a ledge moves up and down but does not climb', () => {
+    const e = { '2,0': 10 };
+    const t = tok(0, 0, { elevation: 20 });
+    const moved = moveToken(t, 3, 0, null, undefined, tokenZAt(e, t));
+    expect(moved.trail.some((p) => p.climb)).toBe(false);
+    expect(pathDistanceFt(moved.trail, '5-5-5')).toBe(25);
   });
 });

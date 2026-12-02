@@ -91,22 +91,23 @@ export function moveCostFt(dx: number, dy: number, dz: number, rule: RulerRule, 
 
 /**
  * Feet travelled along a path of squares. Non-adjacent hops are filled in with stepPath.
- * Points may carry `z` (absolute height, ft): height changes count as 3D movement, doubled when
- * `climbDouble`. `over` (ft climbed over a low wall) adds climbing cost unless `climbFree`.
+ * Points may carry `z` (absolute height, ft): height changes count as 3D movement.
+ * Climbing on foot costs extra (PHB: 1 extra foot per foot climbed): `climb` (ground height walked up or down)
+ * and `over` (a low wall climbed, up and down) add that, unless `climbing` is false or `climbFree`
+ * (the creature has a climb speed).
  */
 export function pathDistanceFt(
   path: TrailPoint[],
   rule: RulerRule,
-  opts: { climbDouble?: boolean; climbFree?: boolean } = {},
+  opts: { climbing?: boolean; climbFree?: boolean } = {},
 ): number {
   const state: DiagonalState = { diagonals: 0 };
+  const charge = opts.climbing !== false && !opts.climbFree;
   let ft = 0;
   for (let i = 1; i < path.length; i++) {
     const from = path[i - 1];
     const to = path[i];
-    const dzFt = Math.abs((to.z ?? 0) - (from.z ?? 0));
-    let dz = dzFt / 5;
-    if (opts.climbDouble && !opts.climbFree) dz *= 2;
+    const dz = Math.abs((to.z ?? 0) - (from.z ?? 0)) / 5;
     const steps = stepPath(from, to);
     if (dz === 0 || steps.length <= 1) {
       // Height change (if any) happens on the single step, or on the spot.
@@ -121,12 +122,13 @@ export function pathDistanceFt(
     } else {
       ft += moveCostFt(to.x - from.x, to.y - from.y, dz, rule, state);
     }
-    if (to.over && !opts.climbFree) ft += climbOverFt(to.over);
+    if (charge) ft += climbExtraFt(to.climb ?? 0, to.over ?? 0);
   }
   return ft;
 }
 
-/** Extra movement for climbing over a low wall `over` ft above you: up and down, each foot costing 1 extra. */
-export function climbOverFt(over: number): number {
-  return Math.ceil((2 * over) / 5) * 5;
+/** Extra feet for climbing on one step: the height walked up or down, plus up-and-down over a low wall; rounded up to 5 ft. */
+export function climbExtraFt(climb: number, over: number): number {
+  const ft = climb + 2 * over;
+  return ft > 0 ? Math.ceil(ft / 5) * 5 : 0;
 }

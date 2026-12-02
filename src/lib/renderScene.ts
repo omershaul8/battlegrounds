@@ -29,6 +29,8 @@ export interface SceneData {
   /** Draw the elevation tint and labels (token heights are always shown). */
   showElevation?: boolean;
   climbCost?: boolean;
+  /** Token height badges: absolute height, or height above the ground under them. Absent = absolute. */
+  elevationMode?: 'absolute' | 'relative';
 }
 
 export type SceneSelection = { kind: 'token'; id: string } | { kind: 'template'; id: string } | null;
@@ -153,17 +155,24 @@ function drawHiddenMark(ctx: CanvasRenderingContext2D, x: number, y: number, r: 
   ctx.restore();
 }
 
-/** Height of a token above 0: "↑30" pill. Sky blue when the creature itself is off the ground (flying). */
-function drawHeightBadge(ctx: CanvasRenderingContext2D, z: number, flying: boolean, x: number, y: number, h: number) {
-  const text = `${z > 0 ? '↑' : '↓'}${Math.abs(z)}`;
+/**
+ * Token height pill, "↑30 ft", with its right end at x (so it sits on the token's lower-left rim, clear of the
+ * name tag below). Sky blue when the creature itself is off the ground (flying).
+ */
+function drawHeightBadge(ctx: CanvasRenderingContext2D, z: number, flying: boolean, right: number, y: number, h: number) {
+  const text = `${z > 0 ? '↑' : '↓'}${Math.abs(z)} ft`;
   ctx.save();
-  ctx.font = `800 ${h * 1.05}px system-ui, sans-serif`;
+  ctx.font = `800 ${h}px system-ui, sans-serif`;
   const w = ctx.measureText(text).width + h * 0.9;
+  const x = right - w / 2;
+  ctx.shadowColor = 'rgba(0,0,0,0.5)';
+  ctx.shadowBlur = 4;
   ctx.beginPath();
-  ctx.roundRect(x - w / 2, y - h * 0.75, w, h * 1.5, h * 0.75);
+  ctx.roundRect(x - w / 2, y - h * 0.8, w, h * 1.6, h * 0.8);
   ctx.fillStyle = flying ? '#7dd3fc' : '#111';
   ctx.fill();
-  ctx.lineWidth = 1.5;
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 2;
   ctx.strokeStyle = flying ? '#0c4a6e' : '#fbbf24';
   ctx.stroke();
   ctx.fillStyle = flying ? '#0c2236' : '#fde68a';
@@ -520,8 +529,8 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
     }
     ctx.restore();
     if (hidden) drawHiddenMark(ctx, c.x + r * 0.72, c.y + r * 0.72, Math.max(8, Math.min(r * 0.34, 12)));
-    const z = tokenZ(scene.elevation, t);
-    if (z !== 0) drawHeightBadge(ctx, z, !!t.elevation, c.x - r * 0.62, c.y + r * 0.78, Math.max(8, Math.min(r * 0.3, 12)));
+    const z = scene.elevationMode === 'relative' ? t.elevation ?? 0 : tokenZ(scene.elevation, t);
+    if (z !== 0) drawHeightBadge(ctx, z, !!t.elevation, c.x - r * 0.2, c.y + r * 0.6, Math.max(11, Math.min(r * 0.42, 18)));
     if (t.label && (t.icon || t.image)) {
       const br = Math.max(8, Math.min(r * 0.38, 14));
       const bx = c.x - r * 0.72;
@@ -559,7 +568,7 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
     }
     if (cs >= 18) tags.push([t.name, c.x, c.y + r + 12]);
     if (t.trail.length > 1) {
-      tags.push([`${pathDistanceFt(t.trail, scene.rulerRule, { climbDouble: scene.climbCost, climbFree: t.climbSpeed })} ft`, c.x, c.y - r - (conds.length ? br + 12 : 12), '700 12px system-ui, sans-serif']);
+      tags.push([`${pathDistanceFt(t.trail, scene.rulerRule, { climbing: scene.climbCost !== false, climbFree: t.climbSpeed })} ft`, c.x, c.y - r - (conds.length ? br + 12 : 12), '700 12px system-ui, sans-serif']);
     }
   }
   for (const [text, x, y, font] of tags) drawTag(ctx, text, x, y, font);

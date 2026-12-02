@@ -57,18 +57,23 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   brush 1/3/5/9 (`[` `]`), Shift-drag rectangle, Alt = ground, Ctrl-click picks; tint (warm high, cool pits),
   outlines and a label on each region's top-left square; "Show painted elevation" toggle (DM sidebar and players panel).
 - **Token elevation** = feet above the ground (`Token.elevation`); absolute = highest ground under the footprint +
-  elevation. Token card −5/+5 field, PageUp/PageDown; changes are added to the trail (count as movement). Badge "↑30"
-  (sky blue when flying). **Climb speed** checkbox per token (`climbSpeed`) waives climbing cost.
-- **3D movement**: trail points carry `z` (and `over` for low walls). The grid rule is extended to height (no official
-  rule; common ruling): 5-5-5 = longest leg, 5-10-5 = multi-axis steps count as diagonals. Optional "Height changes
-  cost double (climbing)" (`climbCost`). Diagonal limit stays horizontal only.
+  elevation. Token card −5/+5 field, PageUp/PageDown; changes are added to the trail (count as movement). Badge
+  "↑30 ft" on the token's lower-left rim (sky blue when flying). **Token heights: Absolute | Above ground** toggle
+  (`Scenario.elevationMode`, absent = absolute) controls the badge and the token card field (also sent to players).
+  **Climb speed** checkbox per token (`climbSpeed`) waives climbing cost.
+- **3D movement**: trail points carry `z`, `climb` (ground height walked up/down) and `over` (low wall). The grid rule
+  is extended to height (no official rule; common ruling): 5-5-5 = longest leg, 5-10-5 = multi-axis steps count as
+  diagonals. **Climbing on foot costs extra** (PHB: +1 ft per ft; `climb + 2×over`, rounded up to 5 ft): setting
+  "Climbing costs extra movement" (`climbCost`, absent = on; `false` = off). Flying (token elevation > 0) never
+  climbs. Example: walking onto a 10 ft ledge = 5 + 5 (3D) + 10 climbing. Diagonal limit stays horizontal only.
 - **Walls with height** (`Wall.height`, absent = full): toolbar Height Full/3/5/10/15/20/custom, "Set height" mode;
   low walls drawn dashed with a tag. Base = higher ground of the two squares (parapets sit on ledges). Sight: eyes at
   creature top (size×5 ft), squares looked at 5 ft above their ground; low walls block only below their top.
   Movement: fly over if at/above the top, climb over if the top is ≤ 5 ft above the feet (extra = 2×height, rounded
   up to 5 ft), else blocked. Walls tool and movement blocking now work in **all modes**; doors toggle in all modes.
 - **Measure tool**: Squares (walks the ground heights; label "15 ft (↑10 ft)") or **Tokens** (drag token → token:
-  nearest squares and 5 ft vertical layers, e.g. hovering just above = 5 ft; height difference; **cover** from walls by
+  nearest squares and 5 ft vertical layers, e.g. hovering just above = 5 ft; height difference; "straight line N ft"
+  (true Euclidean) when the gap spans two or more axes; **cover** from walls by
   the DMG corner method, low wall hiding only the lower half = half cover). Cover is DM-only (stripped in
   `toPlayerScene`); token measures are shared only if players can see both tokens. Players get elevation only for
   revealed/explored squares.
@@ -106,7 +111,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - `.github/workflows/pages.yml` – test, build, deploy on push to `main`.
 
 ## Testing approach
-- `npm test` (Vitest, ~95 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
+- `npm test` (Vitest, ~97 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
   (preinstalled Chromium; `NODE_PATH=$(npm root -g)`), driving `npx vite --port 5173`; two pages in one browser
   context test split screen (a test BroadcastChannel listener captures `scene` messages). Scratchpad scripts may
   be gone in a new session; recreate as needed. The test map was a generated 1000×700 PNG with a 70 px grid at
@@ -125,7 +130,8 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 
 ## Current state (2026-12-02)
 - Elevation feature (painting, token heights, 3D movement, wall heights, token-to-token measure with cover,
-  per-token climb speed) is committed locally and on the artifact; **not pushed yet** (waiting for "push").
+  per-token climb speed) plus fixes (terrain climbing cost, straight-line distance, bigger badge, absolute/relative
+  toggle) are committed locally and on the artifact; **not pushed yet** (waiting for "push").
 - Before that: conditions popup on the players screen, initiative tracker, Party member setting (pushed/deployed).
 
 ## Backlog / ideas raised

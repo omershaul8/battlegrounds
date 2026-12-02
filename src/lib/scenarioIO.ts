@@ -45,6 +45,7 @@ export function exportScenario(s: Scenario, mapDataUrl: string): string {
     combat: s.combat,
     elevation: s.elevation,
     climbCost: s.climbCost,
+    elevationMode: s.elevationMode,
   };
   return JSON.stringify(out);
 }
@@ -94,7 +95,8 @@ export function parseScenario(text: string): Scenario {
       : undefined,
     players: d.players ? { ...DEFAULT_PLAYERS, ...d.players } : undefined,
     elevation: parseElevation(d.elevation),
-    climbCost: d.climbCost ? true : undefined,
+    climbCost: d.climbCost === false ? false : undefined,
+    elevationMode: d.elevationMode === 'relative' ? 'relative' : undefined,
   };
 }
 

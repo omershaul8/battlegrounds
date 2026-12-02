@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import CombatCanvas, { type CombatApi, type FogMode, type MeasureMode, type Ruler, type Selection, type TemplateDraft, type Tool, type WallMode } from '../components/combat/CombatCanvas';
-import { groundAt, heightDiffLabel, tokenDistanceFt, tokenZ } from '../lib/elevation';
+import { groundAt, heightDiffLabel, straightLineFt, tokenDistanceFt, tokenGap, tokenZ } from '../lib/elevation';
 import { pathDistanceFt, stepPathLimited } from '../lib/distance';
 import { coverFromWalls, COVER_LABEL } from '../lib/cover';
 import { setTokenElevation } from '../lib/scenario';
@@ -70,13 +70,20 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
       const b = (ruler.to && scenario.tokens.find((t) => t.id === ruler.to)) || { ...newToken({ name: '', color: '', size: 1, x: ruler.b.x, y: ruler.b.y }) };
       const ft = tokenDistanceFt(a, b, elev, scenario.rulerRule);
       const diff = heightDiffLabel(tokenZ(elev, a), tokenZ(elev, b));
-      const label = [`${ft} ft`, diff].filter(Boolean).join(' · ');
+      // On a diagonal or at a different height, also give the true straight-line distance.
+      const straight = straightLineFt(tokenGap(a, b, elev));
+      const label = [`${ft} ft`, diff, straight !== null && straight !== ft ? `straight line ${straight} ft` : ''].filter(Boolean).join(' · ');
       const cover = ruler.to && scenario.walls?.length ? COVER_LABEL[coverFromWalls(a, b, scenario.walls, elev)] : undefined;
       return { ...ruler, label, ...(cover ? { cover } : {}) };
     }
     if (!elev) return ruler;
-    const route = [ruler.a, ...stepPathLimited(ruler.a, ruler.b, scenario.diagonalLimit)].map((c) => ({ ...c, z: groundAt(elev, c) }));
-    const ft = pathDistanceFt(route, scenario.rulerRule, { climbDouble: scenario.climbCost });
+    // Walking the route on foot: ground height changes are climbed.
+    const route = [ruler.a, ...stepPathLimited(ruler.a, ruler.b, scenario.diagonalLimit)].map((c, i, all) => {
+      const z = groundAt(elev, c);
+      const climb = i > 0 ? Math.abs(z - groundAt(elev, all[i - 1])) : 0;
+      return { ...c, z, ...(climb ? { climb } : {}) };
+    });
+    const ft = pathDistanceFt(route, scenario.rulerRule, { climbing: scenario.climbCost !== false });
     const diff = heightDiffLabel(groundAt(elev, ruler.a), groundAt(elev, ruler.b));
     return { ...ruler, label: diff ? `${ft} ft (${diff})` : `${ft} ft` };
   }, [ruler, scenario.tokens, scenario.elevation, scenario.walls, scenario.rulerRule, scenario.diagonalLimit, scenario.climbCost]);

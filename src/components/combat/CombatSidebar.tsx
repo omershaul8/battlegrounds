@@ -117,10 +117,22 @@ export default function CombatSidebar(p: Props) {
   const areaColor = template?.color ?? draft.color;
   const setArea = (patch: Partial<TemplateDraft>) => (template ? changeTemplate(patch) : onDraft({ ...draft, ...patch }));
   const trackEdit = { onFocus: store.checkpoint, onBlur: store.settle };
-  const moved = (t: Token) => pathDistanceFt(t.trail, rule, { climbDouble: scenario.climbCost, climbFree: t.climbSpeed });
+  const moved = (t: Token) => pathDistanceFt(t.trail, rule, { climbing: scenario.climbCost !== false, climbFree: t.climbSpeed });
   const setElevation = (ft: number, record = true) =>
     token && (record ? store.change : store.update)((s) => ({ ...s, tokens: s.tokens.map((t) => (t.id === token.id ? setTokenElevation(t, ft, s.elevation) : t)) }));
   const ground = token ? tokenGround(scenario.elevation, token) : 0;
+  const absolute = scenario.elevationMode !== 'relative';
+  const heightMode = (
+    <div className="seg small" role="radiogroup" aria-label="Token heights">
+      {([['absolute', 'Absolute'], ['relative', 'Above ground']] as const).map(([m, label]) => (
+        <button key={m} type="button" role="radio" aria-checked={(scenario.elevationMode ?? 'absolute') === m}
+          className={(scenario.elevationMode ?? 'absolute') === m ? 'active' : ''}
+          onClick={() => store.update((s) => ({ ...s, elevationMode: m === 'absolute' ? undefined : 'relative' }))}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <aside className="panel">
@@ -215,11 +227,12 @@ export default function CombatSidebar(p: Props) {
             </select>
           </label>
           <div className="field">
-            <span>Elevation above the ground</span>
+            <span>{absolute ? 'Height (absolute)' : 'Height above the ground'}</span>
+            {heightMode}
             <div className="row elev-row">
               <button type="button" aria-label="Lower 5 ft" title="Lower 5 ft (Page Down)" onClick={() => setElevation((token.elevation ?? 0) - 5)}>−5</button>
-              <input id="token-elevation" type="number" step={5} aria-label="Elevation in feet" value={token.elevation ?? 0} {...trackEdit}
-                onChange={(e) => { const n = parseFloat(e.target.value); if (Number.isFinite(n)) setElevation(snap5(n), false); }} />
+              <input id="token-elevation" type="number" step={5} aria-label="Elevation in feet" value={(token.elevation ?? 0) + (absolute ? ground : 0)} {...trackEdit}
+                onChange={(e) => { const n = parseFloat(e.target.value); if (Number.isFinite(n)) setElevation(snap5(n) - (absolute ? ground : 0), false); }} />
               <button type="button" aria-label="Raise 5 ft" title="Raise 5 ft (Page Up)" onClick={() => setElevation((token.elevation ?? 0) + 5)}>+5</button>
               <span className="hint">ft</span>
             </div>
@@ -404,14 +417,20 @@ export default function CombatSidebar(p: Props) {
           <input id="show-elevation" type="checkbox" checked={p.showElevation} onChange={(e) => p.onShowElevation(e.target.checked)} />
           Show painted elevation
         </label>
+        <div className="field">
+          <span>Token heights</span>
+          {heightMode}
+          <p className="hint">Absolute: ground + height above it (on a 10 ft ledge = 10 ft). Above ground: only how high the creature flies or climbs.</p>
+        </div>
         <label className="check">
-          <input id="climb-cost" type="checkbox" checked={!!scenario.climbCost}
-            onChange={(e) => store.update((s) => ({ ...s, climbCost: e.target.checked || undefined }))} />
-          Height changes cost double (climbing)
+          <input id="climb-cost" type="checkbox" checked={scenario.climbCost !== false}
+            onChange={(e) => store.update((s) => ({ ...s, climbCost: e.target.checked ? undefined : false }))} />
+          Climbing costs extra movement
         </label>
         <p className="hint">
-          Paint ledges and pits with the Height tool (E). Going up or down counts as movement in 3D using the diagonal rule above;
-          creatures with a climb speed never pay double. Falling: 1d6 bludgeoning per 10 ft (max 20d6).
+          Paint ledges and pits with the Height tool (E). Going up or down counts as movement in 3D using the diagonal rule above.
+          Climbing on foot (ground height changes, low walls) costs 1 extra foot per foot, unless the creature has a climb speed;
+          flying up or down doesn't. Falling: 1d6 bludgeoning per 10 ft (max 20d6).
         </p>
         {scenario.elevation && (
           <button onClick={() => store.change((s) => ({ ...s, elevation: undefined }))}>Clear all elevation</button>

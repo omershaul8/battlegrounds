@@ -34,6 +34,8 @@ export interface Cell {
 export interface TrailPoint extends Cell {
   z?: number;
   over?: number;
+  /** Feet climbed up or down on foot (ground height change) on the step into this square. */
+  climb?: number;
 }
 
 export type RulerRule = '5-5-5' | '5-10-5';
@@ -124,8 +126,13 @@ export interface Scenario {
   walls?: Wall[];
   /** Ground height in feet per square ("x,y"); only non-zero squares are stored. Negative = pit. */
   elevation?: Record<string, number>;
-  /** Height changes cost double movement (climbing), except for creatures with a climb speed. */
+  /**
+   * Climbing costs extra movement (PHB: 1 extra foot per foot): walking up or down ground heights and over low
+   * walls, except for creatures with a climb speed. Absent = on.
+   */
   climbCost?: boolean;
+  /** How token heights are shown and typed: above the ground under them, or absolute. Absent = absolute. */
+  elevationMode?: 'absolute' | 'relative';
   /** Walls and closed doors stop tokens being dragged through them (split/remote mode). Absent means on. */
   blockMovement?: boolean;
   /** Initiative order while a combat is running. Absent = no combat. */
