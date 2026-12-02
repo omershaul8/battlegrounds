@@ -37,6 +37,17 @@ describe('initiative', () => {
     expect(rollMonsters(s, seq(1, 1)).combat!.order.find((e) => e.tokenId === 'Goblin')!.value).toBe(17);
   });
 
+  it('uses the Party member setting, falling back to the Party colour for older tokens', async () => {
+    const { isParty } = await import('./initiative');
+    expect(isParty(fighter)).toBe(true); // older token: blue, no setting
+    expect(isParty({ ...fighter, party: false })).toBe(false);
+    expect(isParty({ ...goblin, party: true })).toBe(true);
+    // A purple player character isn't rolled for; a blue monster marked non-party is.
+    let s = startCombat(base([{ ...goblin, color: '#8e4fd6', party: true }, { ...ogre, color: '#2f6fed', party: false }]));
+    s = rollMonsters(s, seq(10));
+    expect(Object.fromEntries(s.combat!.order.map((e) => [e.tokenId, e.value]))).toEqual({ Ogre: 9, Goblin: null });
+  });
+
   it('breaks ties by bonus, then keeps the manual order', () => {
     const order = [{ tokenId: 'Fighter', value: 15 }, { tokenId: 'Rogue', value: 15 }, { tokenId: 'Goblin', value: 15 }];
     expect(sortOrder(order, [fighter, rogue, goblin]).map((e) => e.tokenId)).toEqual(['Rogue', 'Goblin', 'Fighter']);

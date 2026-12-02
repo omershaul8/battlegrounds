@@ -52,6 +52,8 @@ export interface Token {
   secretConditions?: boolean;
   /** Added to d20 when rolling initiative. */
   initBonus?: number;
+  /** A player character. Absent on older tokens: then Party-blue tokens count as party. */
+  party?: boolean;
   /** Reveals fog from this token's point of view (split/remote mode). rangeFt null = unlimited. */
   vision?: { on: boolean; rangeFt: number | null };
   size: TokenSize;

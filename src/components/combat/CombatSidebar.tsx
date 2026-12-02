@@ -6,7 +6,7 @@ import { SIZE_NAMES, TEMPLATE_NAMES, freeSpotNear, newToken, resetTrail, tokensI
 import { countDiagonals, pathDistanceFt } from '../../lib/distance';
 import { cellsInTemplate } from '../../lib/templates';
 import { getIcon } from '../../lib/tokenIcons';
-import { addCombatant } from '../../lib/initiative';
+import { addCombatant, isParty } from '../../lib/initiative';
 import IconPicker, { TokenGlyph } from './IconPicker';
 import ConditionEditor from './ConditionEditor';
 import { describe as describeCondition } from '../../lib/conditions';
@@ -88,7 +88,10 @@ export default function CombatSidebar(p: Props) {
     const spot = freeSpotNear(scenario.tokens, p.centerCell(), size);
     const t = newToken({ name: auto ? `${base} ${count}` : name.trim(), color, size, x: spot.x, y: spot.y, icon });
     // Party tokens see by default (used when fog follows token vision).
-    if (color === PALETTE[0].color) t.vision = { on: true, rangeFt: null };
+    if (color === PALETTE[0].color) {
+      t.party = true;
+      t.vision = { on: true, rangeFt: null };
+    }
     // Number look-alike creatures once there are two or more, so they can be told apart on the map.
     const numbered = auto && icon && count > 1;
     if (numbered) t.label = String(count);
@@ -194,6 +197,10 @@ export default function CombatSidebar(p: Props) {
             <span>Conditions</span>
             <ConditionEditor value={token.conditions} onChange={(conditions) => changeToken({ conditions })} />
           </div>
+          <label className="check">
+            <input id="token-party" type="checkbox" checked={isParty(token)} onChange={(e) => changeToken({ party: e.target.checked })} />
+            Party member (player character)
+          </label>
           <label>Size
             <select id="token-size" value={token.size} onChange={(e) => changeToken({ size: Number(e.target.value) as TokenSize })}>
               {([1, 2, 3, 4] as TokenSize[]).map((n) => <option key={n} value={n}>{SIZE_NAMES[n]}</option>)}
@@ -222,7 +229,9 @@ export default function CombatSidebar(p: Props) {
             <button onClick={() => store.change((s) => ({ ...s, tokens: s.tokens.map((t) => (t.id === token.id ? resetTrail(t) : t)) }))}>Clear trail</button>
             <button onClick={() => {
               const spot = freeSpotNear(scenario.tokens, { x: token.x + token.size, y: token.y }, token.size);
-              const copy = { ...newToken({ ...token, x: spot.x, y: spot.y }), image: token.image, label: token.label, conditions: token.conditions, name: `${token.name} copy` };
+              // A copy keeps everything about the creature except its place, trail and name.
+              const fresh = newToken({ ...token, x: spot.x, y: spot.y });
+              const copy = { ...token, id: fresh.id, x: fresh.x, y: fresh.y, start: fresh.start, trail: fresh.trail, name: `${token.name} copy` };
               store.change((s) => ({ ...s, tokens: [...s.tokens, copy] }));
               onSelect({ kind: 'token', id: copy.id });
             }}>Duplicate</button>

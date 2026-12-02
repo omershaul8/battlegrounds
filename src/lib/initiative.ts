@@ -4,7 +4,8 @@ import { resetTrail } from './scenario';
 
 export const PARTY_COLOR = '#2f6fed';
 
-export const isParty = (t: Token) => t.color === PARTY_COLOR;
+/** Player characters: the token's Party member setting, or (older tokens without it) the Party colour. */
+export const isParty = (t: Token) => t.party ?? t.color === PARTY_COLOR;
 
 /** Entries whose token is still on the map. */
 export function liveOrder(s: Scenario): CombatEntry[] {
