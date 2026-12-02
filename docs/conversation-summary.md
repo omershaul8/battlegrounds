@@ -100,10 +100,9 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-02)
-- Branch `claude/map-grid-alignment`; `main` and Pages are at "Walls and closed doors block token movement".
-- Local, **unpushed** commits (on the artifact only): conditions popup on players screen, initiative tracker,
-  Party member setting + Duplicate fix, skip hidden in initiative + larger number boxes, ??? until discovered,
-  forget discoveries on new combat + new round resets all trails, this summary.
+- Branch `claude/map-grid-alignment` and `main` are in sync and deployed to GitHub Pages; nothing unpushed.
+- Latest features: conditions popup on the players screen, initiative tracker (skip hidden, ??? until
+  discovered, forget on new combat, new round resets trails), Party member setting, larger initiative inputs.
 
 ## Backlog / ideas raised
 - Remote players (phase 2): PeerJS room code, players move their own tokens (DM authoritative), local cameras.
