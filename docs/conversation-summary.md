@@ -59,7 +59,8 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - **Token elevation** = feet above the ground (`Token.elevation`); absolute = highest ground under the footprint +
   elevation. Token card −5/+5 field, PageUp/PageDown; changes are added to the trail (count as movement). Badge
   "↑30 ft" on the token's lower-left rim (sky blue when flying). **Token heights: Absolute | Above ground** toggle
-  (`Scenario.elevationMode`, absent = absolute) controls the badge and the token card field (also sent to players).
+  (`Scenario.elevationMode`, absent = absolute; only in the sidebar Elevation section) controls the badge and the
+  token card field (also sent to players).
   **Climb speed** checkbox per token (`climbSpeed`) waives climbing cost.
 - **3D movement**: trail points carry `z`, `climb` (ground height walked up/down) and `over` (low wall). The grid rule
   is extended to height (no official rule; common ruling): 5-5-5 = longest leg, 5-10-5 = multi-axis steps count as

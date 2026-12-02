@@ -228,7 +228,6 @@ export default function CombatSidebar(p: Props) {
           </label>
           <div className="field">
             <span>{absolute ? 'Height (absolute)' : 'Height above the ground'}</span>
-            {heightMode}
             <div className="row elev-row">
               <button type="button" aria-label="Lower 5 ft" title="Lower 5 ft (Page Down)" onClick={() => setElevation((token.elevation ?? 0) - 5)}>−5</button>
               <input id="token-elevation" type="number" step={5} aria-label="Elevation in feet" value={(token.elevation ?? 0) + (absolute ? ground : 0)} {...trackEdit}
