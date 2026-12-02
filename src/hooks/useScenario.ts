@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FogState, Scenario, Template, Token, Wall } from '../types';
+import type { Combat, FogState, Scenario, Template, Token, Wall } from '../types';
 import { clearScenario, loadScenario, saveScenario } from '../lib/storage';
 
 interface Snapshot {
@@ -7,6 +7,7 @@ interface Snapshot {
   templates: Template[];
   fog: FogState | undefined;
   walls: Wall[] | undefined;
+  combat: Combat | undefined;
 }
 
 const LIMIT = 200;
@@ -57,7 +58,13 @@ export function useScenario() {
 
   const snap = (): Snapshot | null =>
     current.current
-      ? { tokens: current.current.tokens, templates: current.current.templates, fog: current.current.fog, walls: current.current.walls }
+      ? {
+          tokens: current.current.tokens,
+          templates: current.current.templates,
+          fog: current.current.fog,
+          walls: current.current.walls,
+          combat: current.current.combat,
+        }
       : null;
 
   /** Apply a change without recording history (live drags, typing, grid tweaks). */
@@ -79,7 +86,7 @@ export function useScenario() {
   const settle = useCallback(() => {
     const top = past.current[past.current.length - 1];
     const s = current.current;
-    if (top && s && top.tokens === s.tokens && top.templates === s.templates && top.fog === s.fog && top.walls === s.walls) {
+    if (top && s && top.tokens === s.tokens && top.templates === s.templates && top.fog === s.fog && top.walls === s.walls && top.combat === s.combat) {
       past.current.pop();
       sync();
     }
@@ -99,7 +106,7 @@ export function useScenario() {
     const now = snap();
     if (!prev || !now) return;
     future.current.push(now);
-    setScenario((s) => (s ? { ...s, ...prev } : s));
+    setScenario((s) => (s ? { ...s, ...prev } : s)); // keys with undefined values clear what was there
     sync();
   }, []);
 

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import CombatCanvas, { type CombatApi, type FogMode, type Ruler, type Selection, type TemplateDraft, type Tool, type WallMode } from '../components/combat/CombatCanvas';
 import { exploreFog, visibleCells } from '../lib/vision';
+import { nextTurn, prevTurn } from '../lib/initiative';
+import InitiativePanel from '../components/combat/InitiativePanel';
 import PlayersPanel from '../components/combat/PlayersPanel';
 import { usePlayersBroadcast } from '../hooks/usePlayersBroadcast';
 import type { Mode } from '../lib/settings';
@@ -75,6 +77,27 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     if (!split && (tool === 'fog' || tool === 'walls')) setTool('select');
   }, [split, tool]);
 
+  // Initiative: advance, then select the creature whose turn it is and bring it into view.
+  const focusToken = (id: string, force = false) => {
+    const t = scenario.tokens.find((x) => x.id === id);
+    if (!t) return;
+    setSelection({ kind: 'token', id });
+    api.current?.showCells(t.x, t.y, t.size, force);
+  };
+  const goTurn = (dir: 1 | -1) => {
+    const next = dir > 0 ? nextTurn(scenario) : prevTurn(scenario);
+    if (next === scenario) return;
+    store.change(() => next);
+    const id = next.combat?.turn;
+    if (id) {
+      const t = next.tokens.find((x) => x.id === id)!;
+      setSelection({ kind: 'token', id });
+      api.current?.showCells(t.x, t.y, t.size);
+    }
+  };
+  const activeName = scenario.combat?.turn ? scenario.tokens.find((t) => t.id === scenario.combat!.turn)?.name : undefined;
+  const turnLabel = scenario.combat ? `Round ${scenario.combat.round}${activeName ? ` · ${activeName}` : ''}` : null;
+
   const chooseTool = (t: Tool) => {
     // Picking the fog tool turns fog on, starting with everything covered.
     if (t === 'fog' && !scenario.fog?.enabled) store.change((s) => ({ ...s, fog: { ...(s.fog ?? NO_FOG), enabled: true } }));
@@ -143,6 +166,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           : k === 'a' ? () => setTool('template')
           : k === 'f' && split ? () => chooseTool('fog')
           : k === 'w' && split ? () => setTool('walls')
+          : k === 'n' && scenario.combat ? () => goTurn(1)
           : (k === '[' || k === ']') && tool === 'fog' ? () => setFogBrush((n) => stepBrush(n, k === ']' ? 1 : -1))
           : null;
         if (action) {
@@ -153,7 +177,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [store, selection, split, scenario.fog?.enabled, tool]);
+  }, [store, selection, split, scenario.fog?.enabled, tool, scenario]);
 
   const json = () => exportScenario(scenario, mapDataUrl);
 
@@ -215,6 +239,8 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           onFogBrush={setFogBrush}
           wallMode={wallMode}
           onWallMode={setWallMode}
+          turnLabel={turnLabel}
+          onNextTurn={() => goTurn(1)}
           onUndo={store.undo}
           onRedo={store.redo}
           canUndo={store.canUndo}
@@ -245,6 +271,17 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
         onImport={onImport}
         status={status}
         split={split}
+        initiativePanel={
+          <InitiativePanel
+            scenario={scenario}
+            store={store}
+            selection={selection}
+            onSelect={setSelection}
+            onFocusToken={(id) => focusToken(id, true)}
+            onNext={() => goTurn(1)}
+            onPrev={() => goTurn(-1)}
+          />
+        }
         playersPanel={
           split ? (
             <PlayersPanel

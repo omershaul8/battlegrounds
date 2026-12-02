@@ -1,0 +1,136 @@
+import type { Combat, CombatEntry, Scenario, Token } from '../types';
+import { cryptoDie, formatDice, parseDice, rollTerms } from './dice';
+import { resetTrail } from './scenario';
+
+export const PARTY_COLOR = '#2f6fed';
+
+export const isParty = (t: Token) => t.color === PARTY_COLOR;
+
+/** Entries whose token is still on the map. */
+export function liveOrder(s: Scenario): CombatEntry[] {
+  const ids = new Set(s.tokens.map((t) => t.id));
+  return (s.combat?.order ?? []).filter((e) => ids.has(e.tokenId));
+}
+
+export function startCombat(s: Scenario): Scenario {
+  return { ...s, combat: { round: 1, turn: null, order: s.tokens.map((t) => ({ tokenId: t.id, value: null })) } };
+}
+
+export function endCombat(s: Scenario): Scenario {
+  const { combat: _c, ...rest } = s;
+  return rest;
+}
+
+/** Highest first; ties by bonus, then the existing order; entries without a value go last. */
+export function sortOrder(order: CombatEntry[], tokens: Token[]): CombatEntry[] {
+  const bonus = new Map(tokens.map((t) => [t.id, t.initBonus ?? 0]));
+  return order
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => {
+      const av = a.e.value;
+      const bv = b.e.value;
+      if (av === null && bv === null) return a.i - b.i;
+      if (av === null) return 1;
+      if (bv === null) return -1;
+      return bv - av || (bonus.get(b.e.tokenId) ?? 0) - (bonus.get(a.e.tokenId) ?? 0) || a.i - b.i;
+    })
+    .map((x) => x.e);
+}
+
+function withCombat(s: Scenario, fn: (c: Combat) => Combat): Scenario {
+  return s.combat ? { ...s, combat: fn(s.combat) } : s;
+}
+
+export function sortCombat(s: Scenario): Scenario {
+  return withCombat(s, (c) => ({ ...c, order: sortOrder(c.order, s.tokens) }));
+}
+
+/** Roll d20 + bonus for every non-party combatant that has no value yet, then sort. */
+export function rollMonsters(s: Scenario, die: (sides: number) => number = cryptoDie): Scenario {
+  const byId = new Map(s.tokens.map((t) => [t.id, t]));
+  const rolled = withCombat(s, (c) => ({
+    ...c,
+    order: c.order.map((e) => {
+      const t = byId.get(e.tokenId);
+      if (!t || e.value !== null || isParty(t)) return e;
+      const bonus = t.initBonus ?? 0;
+      const terms = parseDice(bonus ? `1d20${bonus > 0 ? '+' : ''}${bonus}` : '1d20');
+      const r = rollTerms(terms, die);
+      const d20 = r.terms[0].kind === 'dice' ? r.terms[0].rolls[0].value : 0;
+      return { ...e, value: r.total, roll: `${formatDice(terms)}: ${d20}${bonus ? (bonus > 0 ? ` + ${bonus}` : ` − ${-bonus}`) : ''} = ${r.total}` };
+    }),
+  }));
+  return sortCombat(rolled);
+}
+
+export function setValue(s: Scenario, tokenId: string, value: number | null): Scenario {
+  return withCombat(s, (c) => ({ ...c, order: c.order.map((e) => (e.tokenId === tokenId ? { ...e, value, roll: undefined } : e)) }));
+}
+
+export function addCombatant(s: Scenario, tokenId: string): Scenario {
+  return withCombat(s, (c) => (c.order.some((e) => e.tokenId === tokenId) ? c : { ...c, order: [...c.order, { tokenId, value: null }] }));
+}
+
+export function removeCombatant(s: Scenario, tokenId: string): Scenario {
+  return withCombat(s, (c) => {
+    const order = c.order.filter((e) => e.tokenId !== tokenId);
+    // If it was this creature's turn, the turn passes to whoever came next.
+    let turn = c.turn;
+    if (turn === tokenId) {
+      const i = c.order.findIndex((e) => e.tokenId === tokenId);
+      turn = order.length ? order[Math.min(i, order.length - 1)].tokenId : null;
+    }
+    return { ...c, order, turn };
+  });
+}
+
+export function moveCombatant(s: Scenario, tokenId: string, dir: -1 | 1): Scenario {
+  return withCombat(s, (c) => {
+    const i = c.order.findIndex((e) => e.tokenId === tokenId);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= c.order.length) return c;
+    const order = [...c.order];
+    [order[i], order[j]] = [order[j], order[i]];
+    return { ...c, order };
+  });
+}
+
+/** Start of a creature's turn: fresh movement trail, and timed conditions count down. */
+function beginTurn(t: Token): Token {
+  const next = resetTrail(t);
+  if (!t.conditions?.some((k) => k.rounds !== undefined)) return next;
+  const conditions = t.conditions
+    .map((k) => (k.rounds === undefined ? k : { ...k, rounds: k.rounds - 1 }))
+    .filter((k) => k.rounds === undefined || k.rounds > 0);
+  return { ...next, conditions };
+}
+
+/** Advance to the next creature; wrapping around starts a new round. */
+export function nextTurn(s: Scenario): Scenario {
+  if (!s.combat) return s;
+  const order = liveOrder(s);
+  if (!order.length) return s;
+  const i = s.combat.turn ? order.findIndex((e) => e.tokenId === s.combat!.turn) : -1;
+  const wraps = i >= order.length - 1;
+  const nextId = order[wraps ? 0 : i + 1].tokenId;
+  const round = s.combat.turn && wraps ? s.combat.round + 1 : s.combat.round;
+  return {
+    ...s,
+    tokens: s.tokens.map((t) => (t.id === nextId ? beginTurn(t) : t)),
+    combat: { ...s.combat, order, turn: nextId, round },
+  };
+}
+
+/** Step back one turn (a correction: trails and conditions are left as they are; use Undo to revert a turn). */
+export function prevTurn(s: Scenario): Scenario {
+  if (!s.combat?.turn) return s;
+  const order = liveOrder(s);
+  const i = order.findIndex((e) => e.tokenId === s.combat!.turn);
+  if (i < 0) return s;
+  const wraps = i === 0;
+  if (wraps && s.combat.round <= 1) return s;
+  return {
+    ...s,
+    combat: { ...s.combat, order, turn: order[wraps ? order.length - 1 : i - 1].tokenId, round: wraps ? s.combat.round - 1 : s.combat.round },
+  };
+}

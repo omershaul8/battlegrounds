@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { TokenCondition } from '../../types';
 import {
   CONDITIONS, CUSTOM_COLORS, EXHAUSTION_ID, EXHAUSTION_MAX, addCustomCondition, describe, exhaustionLevel, hasCondition,
-  removeCondition, setExhaustion, toggleCondition, type ConditionView,
+  removeCondition, setExhaustion, setRounds, toggleCondition, describeBase, type ConditionView,
 } from '../../lib/conditions';
 import { contrastText } from '../../lib/draw';
 
@@ -58,8 +58,12 @@ export default function ConditionEditor({ value, onChange }: Props) {
                       onClick={() => onChange(setExhaustion(list, exhaustion + 1))}>+</button>
                   </>
                 ) : (
-                  <span>{v.label}</span>
+                  <span>{describeBase(c).label}</span>
                 )}
+                <input className="rounds" type="number" min={1} step={1} placeholder="∞" value={c.rounds ?? ''}
+                  title="Rounds left; counts down at the start of this creature's turns. Leave blank to keep it until removed."
+                  aria-label={`Rounds left for ${describeBase(c).label}`}
+                  onChange={(ev) => onChange(setRounds(list, c.id, ev.target.value ? Number(ev.target.value) : undefined))} />
                 <button type="button" className="mini x" aria-label={`Remove ${v.label}`} onClick={() => onChange(removeCondition(list, c.id))}>×</button>
               </li>
             );

@@ -27,6 +27,8 @@ export interface CombatApi {
   zoomBy: (f: number) => void;
   /** Square at the middle of the visible area. */
   centerCell: () => Cell;
+  /** Pan so a token's square area is on screen (centred), if it isn't already. */
+  showCells: (x: number, y: number, size: number, force?: boolean) => void;
 }
 
 interface Props {
@@ -134,6 +136,16 @@ export default function CombatCanvas(props: Props) {
         const c = canvasRef.current!;
         return cellAt(imageToGrid(screenToImage({ x: c.clientWidth / 2, y: c.clientHeight / 2 }, view), grid));
       },
+      showCells: (x, y, sz, force) => {
+        const c = canvasRef.current!;
+        const a = toScreen({ x, y });
+        const b = toScreen({ x: x + sz, y: y + sz });
+        const m = 40;
+        const inside = a.x >= m && a.y >= m && b.x <= c.clientWidth - m && b.y <= c.clientHeight - m;
+        if (inside && !force) return;
+        const mid = toScreen({ x: x + sz / 2, y: y + sz / 2 });
+        setView((v) => ({ ...v, x: v.x + c.clientWidth / 2 - mid.x, y: v.y + c.clientHeight / 2 - mid.y }));
+      },
     };
   });
 
@@ -157,7 +169,7 @@ export default function CombatCanvas(props: Props) {
   useEffect(() => {
     const canvas = canvasRef.current!;
     const fog = scenario.fog ? effectiveFog(scenario.fog, visible) : undefined;
-    drawScene(canvas, { ...scenario, fog, ruler }, {
+    drawScene(canvas, { ...scenario, fog, ruler, activeToken: scenario.combat?.turn ?? null }, {
       image,
       view,
       size,

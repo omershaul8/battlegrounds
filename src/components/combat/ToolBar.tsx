@@ -19,6 +19,9 @@ interface Props {
   onFogBrush: (n: number) => void;
   wallMode: WallMode;
   onWallMode: (m: WallMode) => void;
+  /** "Round 3 · Goblin 2" while a combat is running. */
+  turnLabel?: string | null;
+  onNextTurn?: () => void;
 }
 
 const FOG_TOOL = { id: 'fog' as Tool, label: 'Fog', key: 'F', hint: 'Drag to reveal or cover squares on the players screen; Shift-drag for a rectangle, Alt to switch brush' };
@@ -31,7 +34,7 @@ const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
   { id: 'template', label: 'Area', key: 'A', hint: 'Click an origin point and drag to aim a spell area' },
 ];
 
-export default function ToolBar({ tool, onTool, onUndo, onRedo, canUndo, canRedo, onZoom, onFit, diceOpen, onDice, split, fogMode, onFogMode, fogBrush, onFogBrush, wallMode, onWallMode }: Props) {
+export default function ToolBar({ tool, onTool, onUndo, onRedo, canUndo, canRedo, onZoom, onFit, diceOpen, onDice, split, fogMode, onFogMode, fogBrush, onFogBrush, wallMode, onWallMode, turnLabel, onNextTurn }: Props) {
   const tools = split ? [...TOOLS, FOG_TOOL, WALLS_TOOL] : TOOLS;
   return (
     <div className="toolbar" role="toolbar" aria-label="Map tools">
@@ -79,6 +82,12 @@ export default function ToolBar({ tool, onTool, onUndo, onRedo, canUndo, canRedo
               {n}
             </button>
           ))}
+        </div>
+      )}
+      {turnLabel && (
+        <div className="group turn-badge">
+          <span className="group-label turn-label" title="Initiative">{turnLabel}</span>
+          <button className="primary" onClick={onNextTurn} title="Next turn (N)">Next <kbd>N</kbd></button>
         </div>
       )}
       <div className="group">

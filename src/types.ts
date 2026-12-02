@@ -50,6 +50,8 @@ export interface Token {
   playerName?: string;
   /** Players don't see this token's conditions. */
   secretConditions?: boolean;
+  /** Added to d20 when rolling initiative. */
+  initBonus?: number;
   /** Reveals fog from this token's point of view (split/remote mode). rangeFt null = unlimited. */
   vision?: { on: boolean; rangeFt: number | null };
   size: TokenSize;
@@ -68,6 +70,8 @@ export interface Token {
  */
 export interface TokenCondition {
   id: string;
+  /** Rounds left; counts down at the start of this creature's turns. Absent = until removed. */
+  rounds?: number;
   level?: number;
   name?: string;
   color?: string;
@@ -103,8 +107,26 @@ export interface Scenario {
   walls?: Wall[];
   /** Walls and closed doors stop tokens being dragged through them (split/remote mode). Absent means on. */
   blockMovement?: boolean;
+  /** Initiative order while a combat is running. Absent = no combat. */
+  combat?: Combat;
   /** What the players screen shows. Absent means DEFAULT_PLAYERS. */
   players?: PlayersSettings;
+}
+
+export interface CombatEntry {
+  tokenId: string;
+  /** Initiative result; null until rolled or typed in. */
+  value: number | null;
+  /** Dice breakdown when rolled in the app, e.g. "1d20 + 2 = [14] + 2". */
+  roll?: string;
+}
+
+export interface Combat {
+  round: number;
+  /** Token whose turn it is; null before the first turn. */
+  turn: string | null;
+  /** Turn sequence. */
+  order: CombatEntry[];
 }
 
 export interface FogState {

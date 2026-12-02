@@ -42,6 +42,7 @@ export function exportScenario(s: Scenario, mapDataUrl: string): string {
     players: s.players,
     walls: s.walls,
     blockMovement: s.blockMovement,
+    combat: s.combat,
   };
   return JSON.stringify(out);
 }
@@ -76,6 +77,16 @@ export function parseScenario(text: string): Scenario {
           }
         : undefined,
     blockMovement: d.blockMovement === false ? false : undefined,
+    combat:
+      d.combat && Array.isArray(d.combat.order)
+        ? {
+            round: Math.max(1, Math.floor(Number(d.combat.round) || 1)),
+            turn: typeof d.combat.turn === 'string' ? d.combat.turn : null,
+            order: d.combat.order
+              .filter((e) => e && typeof e.tokenId === 'string')
+              .map((e) => ({ tokenId: e.tokenId, value: typeof e.value === 'number' ? e.value : null, ...(e.roll ? { roll: String(e.roll) } : {}) })),
+          }
+        : undefined,
     walls: Array.isArray(d.walls)
       ? d.walls.filter((w) => w && typeof w.a?.x === 'number' && typeof w.a?.y === 'number' && typeof w.b?.x === 'number' && typeof w.b?.y === 'number')
       : undefined,

@@ -15,6 +15,15 @@ export interface PlayerScene {
   camera: Camera | null;
   /** Token whose conditions the DM is looking at (hovered or selected), shown as a popup to players too. */
   focusToken?: string | null;
+  /** Turn order as players may see it; no initiative numbers. */
+  initiative?: PlayerInitiative;
+}
+
+export interface PlayerInitiative {
+  round: number;
+  /** Active token id when players can see it (for the ring on the map). */
+  active: string | null;
+  entries: { id?: string; name: string; color: string; icon?: string; active: boolean }[];
 }
 
 /** Strip a token down to what players may see. */
@@ -55,6 +64,21 @@ export function toPlayerScene(
   };
   const tokens = s.tokens.filter(shown).map((t) => publicToken(t, players.shareTrails));
   const focus = ui.focus ? tokens.find((t) => t.id === ui.focus && t.conditions?.length) : undefined;
+  // Turn order: only creatures players can see; an unseen creature acting shows as "???".
+  let initiative: PlayerInitiative | undefined;
+  if (s.combat) {
+    const seen = new Map(tokens.map((t) => [t.id, t]));
+    const live = new Set(s.tokens.map((t) => t.id));
+    const entries: PlayerInitiative['entries'] = [];
+    for (const e of s.combat.order) {
+      if (!live.has(e.tokenId)) continue;
+      const active = e.tokenId === s.combat.turn;
+      const t = seen.get(e.tokenId);
+      if (t) entries.push({ id: t.id, name: t.name, color: t.color, ...(t.icon ? { icon: t.icon } : {}), active });
+      else if (active) entries.push({ name: '???', color: '#3a3f4b', active: true });
+    }
+    initiative = { round: s.combat.round, active: s.combat.turn && seen.has(s.combat.turn) ? s.combat.turn : null, entries };
+  }
   return {
     grid: s.grid,
     tokens,
@@ -65,5 +89,6 @@ export function toPlayerScene(
     ruler: players.shareRuler ? ui.ruler : null,
     camera: ui.camera,
     focusToken: focus?.id ?? null,
+    ...(initiative ? { initiative } : {}),
   };
 }

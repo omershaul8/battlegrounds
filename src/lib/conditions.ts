@@ -26,7 +26,15 @@ export function isCustom(c: TokenCondition): boolean {
   return c.id.startsWith(CUSTOM_PREFIX);
 }
 
+const roundsText = (c: TokenCondition) => (c.rounds !== undefined ? ` · ${c.rounds} ${c.rounds === 1 ? 'rd' : 'rds'}` : '');
+
+/** Like describeBase, with the remaining rounds in the label ("Poisoned · 2 rds"). */
 export function describe(c: TokenCondition): ConditionView {
+  const v = describeBase(c);
+  return c.rounds !== undefined ? { ...v, label: v.label + roundsText(c) } : v;
+}
+
+export function describeBase(c: TokenCondition): ConditionView {
   if (isCustom(c)) {
     const name = c.name?.trim() || 'Custom';
     return { label: name, color: c.color || CUSTOM_COLORS[0], text: name[0].toUpperCase() };
@@ -77,6 +85,15 @@ export function addCustomCondition(list: TokenCondition[] | undefined, name: str
   const cur = list ?? [];
   const clean = name.trim().slice(0, 30);
   if (!clean) return cur;
-  if (cur.some((c) => describe(c).label.toLowerCase() === clean.toLowerCase())) return cur;
+  if (cur.some((c) => describeBase(c).label.toLowerCase() === clean.toLowerCase())) return cur;
   return [...cur, { id: `${CUSTOM_PREFIX}${uid()}`, name: clean, color }];
+}
+
+/** Set how many rounds a condition lasts (undefined = until removed). */
+export function setRounds(list: TokenCondition[] | undefined, id: string, rounds: number | undefined): TokenCondition[] {
+  return (list ?? []).map((c) => {
+    if (c.id !== id) return c;
+    const { rounds: _old, ...rest } = c;
+    return rounds !== undefined && rounds > 0 ? { ...rest, rounds: Math.floor(rounds) } : rest;
+  });
 }

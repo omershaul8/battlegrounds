@@ -7,6 +7,7 @@ import { useViewport } from '../hooks/useViewport';
 import { createLocalChannel } from '../sync/localChannel';
 import { HEARTBEAT_MS, TIMEOUT_MS } from '../sync/transport';
 import { uid } from '../lib/scenario';
+import TurnStrip from '../components/TurnStrip';
 
 type Status = 'waiting' | 'live' | 'lost' | 'unsupported';
 
@@ -43,7 +44,7 @@ function PlayersCanvas({ image, scene }: { image: HTMLImageElement; scene: Playe
 
   useEffect(() => {
     if (w === 0 || h === 0) return;
-    drawScene(canvasRef.current!, scene, {
+    drawScene(canvasRef.current!, { ...scene, activeToken: scene.initiative?.active ?? null }, {
       image,
       view,
       size: local.size,
@@ -187,6 +188,7 @@ export default function PlayersPage() {
         </div>
       )}
       {ready && status === 'live' && <span className="players-badge">Players view</span>}
+      {ready && scene.initiative && scene.initiative.entries.length > 0 && <TurnStrip initiative={scene.initiative} />}
       {ready && status === 'lost' && (
         <span className="players-badge lost" role="status">Lost connection to the DM screen. Reconnects by itself.</span>
       )}

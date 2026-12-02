@@ -6,6 +6,7 @@ import { SIZE_NAMES, TEMPLATE_NAMES, freeSpotNear, newToken, resetTrail, tokensI
 import { countDiagonals, pathDistanceFt } from '../../lib/distance';
 import { cellsInTemplate } from '../../lib/templates';
 import { getIcon } from '../../lib/tokenIcons';
+import { addCombatant } from '../../lib/initiative';
 import IconPicker, { TokenGlyph } from './IconPicker';
 import ConditionEditor from './ConditionEditor';
 import { describe as describeCondition } from '../../lib/conditions';
@@ -37,6 +38,7 @@ interface Props {
   /** Split/remote mode: show controls for what players see. */
   split: boolean;
   playersPanel: ReactNode;
+  initiativePanel: ReactNode;
 }
 
 function readPortrait(file: File): Promise<string> {
@@ -111,6 +113,7 @@ export default function CombatSidebar(p: Props) {
 
   return (
     <aside className="panel">
+      {scenario.combat && p.initiativePanel}
       {p.playersPanel}
       <section>
         <h2>Add token</h2>
@@ -206,6 +209,9 @@ export default function CombatSidebar(p: Props) {
               e.target.value = '';
               if (f) changeToken({ image: await readPortrait(f) });
             }} />
+          {scenario.combat && !scenario.combat.order.some((e) => e.tokenId === token.id) && (
+            <button onClick={() => store.change((s) => addCombatant(s, token.id))}>Add to initiative</button>
+          )}
           <p className="stat">
             Moved this turn: <strong>{pathDistanceFt(token.trail, rule)} ft</strong>
             {scenario.diagonalLimit !== null && (
@@ -267,6 +273,7 @@ export default function CombatSidebar(p: Props) {
         </section>
       )}
 
+      {!scenario.combat && p.initiativePanel}
       <section>
         <h2>Tokens ({scenario.tokens.length})</h2>
         {scenario.tokens.length === 0 ? (

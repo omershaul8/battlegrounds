@@ -21,6 +21,8 @@ export interface SceneData {
   ruler: Ruler | null;
   /** Only present on the DM screen. */
   walls?: Wall[];
+  /** Creature whose turn it is (initiative), drawn with a gold double ring. */
+  activeToken?: string | null;
 }
 
 export type SceneSelection = { kind: 'token'; id: string } | { kind: 'template'; id: string } | null;
@@ -361,6 +363,20 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
     const r = ((t.size * cs) / 2) * 0.88;
     const selected = sel?.kind === 'token' && sel.id === t.id;
     const hidden = markHidden && !!t.hidden;
+    if (scene.activeToken === t.id) {
+      // Whose turn it is: a glowing double ring just outside the token.
+      ctx.save();
+      ctx.strokeStyle = '#ffd84a';
+      ctx.shadowColor = 'rgba(255, 216, 74, 0.8)';
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 3;
+      for (const extra of [8, 13]) {
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, r + extra, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     ctx.save();
     if (hidden) ctx.globalAlpha = 0.45;
     ctx.shadowColor = 'rgba(0,0,0,0.5)';
