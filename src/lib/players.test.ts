@@ -96,3 +96,27 @@ describe('fog brush', () => {
     expect(stroke).toHaveLength(12);
   });
 });
+
+describe('elevation on the players screen', () => {
+  const elevation = { '0,0': 10, '5,5': 20 };
+  it('sends heights only for squares players have seen', () => {
+    const fogged = toPlayerScene(scenario({ elevation, fog: { enabled: true, revealed: ['0,0'] } }), { ruler: null, camera: null });
+    expect(fogged.elevation).toEqual({ '0,0': 10 });
+    expect(toPlayerScene(scenario({ elevation }), { ruler: null, camera: null }).elevation).toEqual(elevation);
+    const off = toPlayerScene(scenario({ elevation, players: { followDm: true, shareRuler: true, shareTrails: true, showElevation: false } }), { ruler: null, camera: null });
+    expect(off.elevation).toBeUndefined();
+  });
+  it('keeps token heights, never sends walls, and strips cover from token measuring', () => {
+    const a = { ...newToken({ name: 'A', color: '#2f6fed', size: 1, x: 0, y: 0 }), elevation: 20 };
+    const b = newToken({ name: 'B', color: '#f00', size: 1, x: 3, y: 0 });
+    const hiddenB = { ...b, hidden: true };
+    const walls = [{ id: 'w', a: { x: 2, y: 0 }, b: { x: 2, y: 1 }, height: 3 }];
+    const ruler = { a: { x: 0, y: 0 }, b: { x: 3, y: 0 }, from: a.id, to: b.id, label: '20 ft', cover: 'half cover' };
+    const p = toPlayerScene(scenario({ tokens: [a, b], walls }), { ruler, camera: null });
+    expect(p.tokens[0].elevation).toBe(20);
+    expect(p.ruler).toEqual({ a: ruler.a, b: ruler.b, from: a.id, to: b.id, label: '20 ft' });
+    expect(JSON.stringify(p)).not.toContain('"walls"');
+    // Measuring to a creature players can't see isn't shared.
+    expect(toPlayerScene(scenario({ tokens: [a, hiddenB] }), { ruler, camera: null }).ruler).toBeNull();
+  });
+});

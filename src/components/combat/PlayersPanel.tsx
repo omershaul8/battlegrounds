@@ -56,6 +56,10 @@ export default function PlayersPanel({ scenario, store, image, connected, unsupp
         <input id="players-trails" type="checkbox" checked={players.shareTrails} onChange={(e) => setPlayers({ shareTrails: e.target.checked })} />
         Show movement trails
       </label>
+      <label className="check">
+        <input id="players-elevation" type="checkbox" checked={players.showElevation !== false} onChange={(e) => setPlayers({ showElevation: e.target.checked })} />
+        Show painted elevation
+      </label>
 
       <h3>Fog of war</h3>
       <label className="check">

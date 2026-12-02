@@ -232,3 +232,12 @@ a.button:hover { filter: brightness(1.1); }
 .turn-strip .glyph.unknown { width: 20px; height: 20px; background: #3a3f4b; color: #fff; font-size: 12px; }
 @media (max-width: 760px) { .turn-strip { top: 44px; max-width: calc(100% - 16px); } }
 .init-list .init-name .is-hidden { font-style: italic; color: var(--muted); }
+
+/* Elevation */
+.toolbar input.num { width: 64px; padding: 4px 6px; text-align: center; -moz-appearance: textfield; }
+.toolbar input.num::-webkit-inner-spin-button, .toolbar input.num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.toolbar select { padding: 4px 6px; }
+.elev-row { align-items: center; }
+.elev-row input { width: 72px; text-align: center; font-size: 15px; font-weight: 600; -moz-appearance: textfield; }
+.elev-row input::-webkit-inner-spin-button, .elev-row input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.elev-row button { flex: 0 0 auto; min-width: 40px; }

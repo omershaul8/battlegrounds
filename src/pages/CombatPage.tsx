@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import CombatCanvas, { type CombatApi, type FogMode, type Ruler, type Selection, type TemplateDraft, type Tool, type WallMode } from '../components/combat/CombatCanvas';
+import CombatCanvas, { type CombatApi, type FogMode, type MeasureMode, type Ruler, type Selection, type TemplateDraft, type Tool, type WallMode } from '../components/combat/CombatCanvas';
+import { groundAt, heightDiffLabel, tokenDistanceFt, tokenZ } from '../lib/elevation';
+import { pathDistanceFt, stepPathLimited } from '../lib/distance';
+import { coverFromWalls, COVER_LABEL } from '../lib/cover';
+import { setTokenElevation } from '../lib/scenario';
+import { newToken } from '../lib/scenario';
 import { exploreFog, visibleCells } from '../lib/vision';
 import { nextTurn, prevTurn, skipHidden } from '../lib/initiative';
 import InitiativePanel from '../components/combat/InitiativePanel';
@@ -48,6 +53,33 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   const [pinned, setPinned] = useState<Camera | null>(null);
   const followDm = (scenario.players ?? DEFAULT_PLAYERS).followDm;
   const [wallMode, setWallMode] = useState<WallMode>('wall');
+  const [wallHeight, setWallHeight] = useState<number | null>(null);
+  const [measureMode, setMeasureMode] = useState<MeasureMode>('squares');
+  const [elevHeight, setElevHeight] = useState(10);
+  const [elevBrush, setElevBrush] = useState<number>(1);
+  const [showElevation, setShowElevation] = useState(true);
+
+  // The ruler's text, worked out here because it needs heights and walls (which players never get).
+  const shownRuler = useMemo<Ruler | null>(() => {
+    if (!ruler) return null;
+    const elev = scenario.elevation;
+    if (ruler.from) {
+      const a = scenario.tokens.find((t) => t.id === ruler.from);
+      if (!a) return null;
+      // To another creature, or to a Medium-sized spot on the ground under the pointer.
+      const b = (ruler.to && scenario.tokens.find((t) => t.id === ruler.to)) || { ...newToken({ name: '', color: '', size: 1, x: ruler.b.x, y: ruler.b.y }) };
+      const ft = tokenDistanceFt(a, b, elev, scenario.rulerRule);
+      const diff = heightDiffLabel(tokenZ(elev, a), tokenZ(elev, b));
+      const label = [`${ft} ft`, diff].filter(Boolean).join(' · ');
+      const cover = ruler.to && scenario.walls?.length ? COVER_LABEL[coverFromWalls(a, b, scenario.walls, elev)] : undefined;
+      return { ...ruler, label, ...(cover ? { cover } : {}) };
+    }
+    if (!elev) return ruler;
+    const route = [ruler.a, ...stepPathLimited(ruler.a, ruler.b, scenario.diagonalLimit)].map((c) => ({ ...c, z: groundAt(elev, c) }));
+    const ft = pathDistanceFt(route, scenario.rulerRule, { climbDouble: scenario.climbCost });
+    const diff = heightDiffLabel(groundAt(elev, ruler.a), groundAt(elev, ruler.b));
+    return { ...ruler, label: diff ? `${ft} ft (${diff})` : `${ft} ft` };
+  }, [ruler, scenario.tokens, scenario.elevation, scenario.walls, scenario.rulerRule, scenario.diagonalLimit, scenario.climbCost]);
 
   // Token vision: what the party sees right now, and everything it has seen so far.
   const fog = scenario.fog ?? NO_FOG;
@@ -56,7 +88,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   const visible = useMemo(
     () => (visionOn ? visibleCells(scenario, bounds) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visionOn, scenario.tokens, scenario.walls, scenario.rulerRule, bounds],
+    [visionOn, scenario.tokens, scenario.walls, scenario.elevation, bounds],
   );
   useEffect(() => {
     if (!visible) return;
@@ -70,7 +102,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   // The conditions popup follows what the DM is pointing at, or else the selected token.
   const [dmHover, setDmHover] = useState<string | null>(null);
   const focus = dmHover ?? (selection?.kind === 'token' ? selection.id : null);
-  const { connected, unsupported, scene: playerScene } = usePlayersBroadcast(split, scenario, ruler, followDm ? dmCamera : pinned, visible, focus);
+  const { connected, unsupported, scene: playerScene } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus);
 
   // Remember every creature that has appeared on a connected players screen, so the turn strip keeps its name
   // later. Nothing counts while no players screen is open (e.g. while the DM prepares the map).
@@ -83,7 +115,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
 
   // The fog tool only exists when someone else is watching.
   useEffect(() => {
-    if (!split && (tool === 'fog' || tool === 'walls')) setTool('select');
+    if (!split && tool === 'fog') setTool('select');
   }, [split, tool]);
 
   // Initiative: advance, then select the creature whose turn it is and bring it into view.
@@ -176,9 +208,17 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           : k === 'r' ? () => setTool('ruler')
           : k === 'a' ? () => setTool('template')
           : k === 'f' && split ? () => chooseTool('fog')
-          : k === 'w' && split ? () => setTool('walls')
+          : k === 'w' ? () => setTool('walls')
+          : k === 'e' ? () => setTool('elevation')
           : k === 'n' && scenario.combat ? () => goTurn(1)
           : (k === '[' || k === ']') && tool === 'fog' ? () => setFogBrush((n) => stepBrush(n, k === ']' ? 1 : -1))
+          : (k === '[' || k === ']') && tool === 'elevation' ? () => setElevBrush((n) => stepBrush(n, k === ']' ? 1 : -1))
+          : (e.key === 'PageUp' || e.key === 'PageDown') && selection?.kind === 'token'
+            ? () => {
+                const id = selection.id;
+                const d = e.key === 'PageUp' ? 5 : -5;
+                store.change((s) => ({ ...s, tokens: s.tokens.map((t) => (t.id === id ? setTokenElevation(t, (t.elevation ?? 0) + d, s.elevation) : t)) }));
+              }
           : null;
         if (action) {
           e.preventDefault();
@@ -229,8 +269,14 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
             setSelection({ kind: 'template', id: t.id });
             setTool('select');
           }}
-          ruler={ruler}
+          ruler={shownRuler}
           onRuler={setRuler}
+          wallHeight={wallHeight}
+          measureMode={measureMode}
+          elevHeight={elevHeight}
+          elevBrush={elevBrush}
+          onPickHeight={setElevHeight}
+          showElevation={showElevation}
           apiRef={api}
           showFog={split}
           fogMode={fogMode}
@@ -250,6 +296,17 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           onFogBrush={setFogBrush}
           wallMode={wallMode}
           onWallMode={setWallMode}
+          wallHeight={wallHeight}
+          onWallHeight={setWallHeight}
+          measureMode={measureMode}
+          onMeasureMode={(m) => {
+            setMeasureMode(m);
+            setRuler(null);
+          }}
+          elevHeight={elevHeight}
+          onElevHeight={setElevHeight}
+          elevBrush={elevBrush}
+          onElevBrush={setElevBrush}
           turnLabel={turnLabel}
           onNextTurn={() => goTurn(1)}
           onUndo={store.undo}
@@ -261,6 +318,11 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           diceOpen={diceOpen}
           onDice={() => setDiceOpen((o) => !o)}
         />
+        {shownRuler?.label && (
+          <p className="sr" role="status" data-testid="ruler-text">
+            {[shownRuler.label, shownRuler.cover].filter(Boolean).join(' · ')}
+          </p>
+        )}
         {diceOpen && (
           <DiceTray
             who={selection?.kind === 'token' ? scenario.tokens.find((t) => t.id === selection.id)?.name : undefined}
@@ -282,6 +344,8 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
         onImport={onImport}
         status={status}
         split={split}
+        showElevation={showElevation}
+        onShowElevation={setShowElevation}
         initiativePanel={
           <InitiativePanel
             scenario={scenario}

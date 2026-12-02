@@ -1,5 +1,6 @@
 import type { Cell, FogState, Point, Scenario, Token, Wall } from '../types';
-import { blocksSight, segmentsIntersect } from './walls';
+import { blocksSight, crossingT, isLowWall, wallTopAt } from './walls';
+import { creatureHeight, groundAt, tokenZ, type ElevationMap } from './elevation';
 import { cellKey } from './fog';
 
 export interface CellBounds {
@@ -36,6 +37,7 @@ const SAMPLES: Point[] = [
 ];
 
 interface Seg {
+  wall: Wall;
   a: Point;
   b: Point;
   minX: number;
@@ -46,6 +48,7 @@ interface Seg {
 
 function toSegs(walls: Wall[] | undefined): Seg[] {
   return (walls ?? []).filter(blocksSight).map((w) => ({
+    wall: w,
     a: w.a,
     b: w.b,
     minX: Math.min(w.a.x, w.b.x),
@@ -55,27 +58,38 @@ function toSegs(walls: Wall[] | undefined): Seg[] {
   }));
 }
 
-function clear(from: Point, to: Point, segs: Seg[]): boolean {
+/** Is the sight line from `from` (height fromZ) to `to` (height toZ) clear? Low walls block only below their top. */
+function clear(from: Point, fromZ: number, to: Point, toZ: number, segs: Seg[], elev: ElevationMap): boolean {
   const minX = Math.min(from.x, to.x);
   const maxX = Math.max(from.x, to.x);
   const minY = Math.min(from.y, to.y);
   const maxY = Math.max(from.y, to.y);
   for (const s of segs) {
     if (s.maxX < minX || s.minX > maxX || s.maxY < minY || s.minY > maxY) continue;
-    if (segmentsIntersect(from, to, s.a, s.b)) return false;
+    const t = crossingT(from, to, s.a, s.b);
+    if (t === null) continue;
+    if (!isLowWall(s.wall)) return false;
+    if (fromZ + (toZ - fromZ) * t <= wallTopAt(s.wall, elev, from, to, t) + 1e-9) return false;
   }
   return true;
 }
 
+/** Height a square is looked at: where a Medium creature's head would be standing on it. */
+const TARGET_FT = 5;
+
 /**
  * Squares any vision token can see right now. A square counts as seen when its centre or one of
- * four points near its corners has a clear line from the token's centre (walls and closed doors block).
+ * four points near its corners has a clear line from the token's eyes (walls and closed doors block;
+ * low walls only when the line passes below their top). Eyes are at the top of the creature
+ * (ground + elevation + height); a square is looked at 5 ft above its ground.
  */
-export function visibleCells(s: Pick<Scenario, 'tokens' | 'walls'>, bounds: CellBounds): Set<string> {
+export function visibleCells(s: Pick<Scenario, 'tokens' | 'walls' | 'elevation'>, bounds: CellBounds): Set<string> {
   const out = new Set<string>();
   const segs = toSegs(s.walls);
+  const elev = s.elevation;
   for (const t of visionTokens(s.tokens)) {
     const eye = { x: t.x + t.size / 2, y: t.y + t.size / 2 };
+    const eyeZ = tokenZ(elev, t) + creatureHeight(t.size);
     const range = t.vision?.rangeFt ?? null;
     // Only walls that could be crossed by a sight line from this token matter.
     const reach = range === null ? Infinity : range / 5 + t.size + 1;
@@ -89,7 +103,8 @@ export function visibleCells(s: Pick<Scenario, 'tokens' | 'walls'>, bounds: Cell
           continue;
         }
         if (range !== null && squaresFromFootprint(t, { x, y }) > range / 5 + 1e-9) continue;
-        if (SAMPLES.some((p) => clear(eye, { x: x + p.x, y: y + p.y }, near))) out.add(k);
+        const z = groundAt(elev, { x, y }) + TARGET_FT;
+        if (SAMPLES.some((p) => clear(eye, eyeZ, { x: x + p.x, y: y + p.y }, z, near, elev))) out.add(k);
       }
     }
   }

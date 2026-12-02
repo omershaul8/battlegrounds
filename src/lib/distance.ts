@@ -1,4 +1,4 @@
-import type { Cell, RulerRule } from '../types';
+import type { Cell, RulerRule, TrailPoint } from '../types';
 
 /** Squares stepped through going from a to b (diagonals first), excluding a, including b. */
 export function stepPath(a: Cell, b: Cell): Cell[] {
@@ -63,21 +63,70 @@ export function gridDistanceFt(a: Cell, b: Cell, rule: RulerRule, maxDiagonals: 
   return (straight + diag + Math.floor(diag / 2)) * 5;
 }
 
-/** Feet travelled along a path of squares. Non-adjacent hops are filled in with stepPath. */
-export function pathDistanceFt(path: Cell[], rule: RulerRule): number {
+/** Diagonal count carried along a path, so 5-10-5 alternates across hops. */
+export interface DiagonalState {
+  diagonals: number;
+}
+
+/**
+ * Feet for one straight move of dx, dy squares across and dz squares up or down.
+ * There is no official 3D rule; this extends the grid rule (the common ruling): the move takes as many
+ * steps as its longest leg, and steps that change more than one axis count as diagonals
+ * (free with 5-5-5, every second one costs 10 ft with 5-10-5).
+ */
+export function moveCostFt(dx: number, dy: number, dz: number, rule: RulerRule, state: DiagonalState = { diagonals: 0 }): number {
+  const legs = [Math.abs(dx), Math.abs(dy), Math.abs(dz)].sort((p, q) => q - p);
+  const steps = Math.ceil(legs[0]);
+  const multi = Math.ceil(legs[1]);
   let ft = 0;
-  let diagonals = 0;
-  for (let i = 1; i < path.length; i++) {
-    let prev = path[i - 1];
-    for (const c of stepPath(prev, path[i])) {
-      const isDiag = c.x !== prev.x && c.y !== prev.y;
-      if (!isDiag) ft += 5;
-      else {
-        diagonals++;
-        ft += rule === '5-10-5' && diagonals % 2 === 0 ? 10 : 5;
-      }
-      prev = c;
+  for (let i = 0; i < steps; i++) {
+    if (i >= multi) ft += 5;
+    else {
+      state.diagonals++;
+      ft += rule === '5-10-5' && state.diagonals % 2 === 0 ? 10 : 5;
     }
   }
   return ft;
+}
+
+/**
+ * Feet travelled along a path of squares. Non-adjacent hops are filled in with stepPath.
+ * Points may carry `z` (absolute height, ft): height changes count as 3D movement, doubled when
+ * `climbDouble`. `over` (ft climbed over a low wall) adds climbing cost unless `climbFree`.
+ */
+export function pathDistanceFt(
+  path: TrailPoint[],
+  rule: RulerRule,
+  opts: { climbDouble?: boolean; climbFree?: boolean } = {},
+): number {
+  const state: DiagonalState = { diagonals: 0 };
+  let ft = 0;
+  for (let i = 1; i < path.length; i++) {
+    const from = path[i - 1];
+    const to = path[i];
+    const dzFt = Math.abs((to.z ?? 0) - (from.z ?? 0));
+    let dz = dzFt / 5;
+    if (opts.climbDouble && !opts.climbFree) dz *= 2;
+    const steps = stepPath(from, to);
+    if (dz === 0 || steps.length <= 1) {
+      // Height change (if any) happens on the single step, or on the spot.
+      if (steps.length === 0) ft += moveCostFt(0, 0, dz, rule, state);
+      else {
+        let prev: Cell = from;
+        steps.forEach((c, j) => {
+          ft += moveCostFt(c.x - prev.x, c.y - prev.y, j === steps.length - 1 ? dz : 0, rule, state);
+          prev = c;
+        });
+      }
+    } else {
+      ft += moveCostFt(to.x - from.x, to.y - from.y, dz, rule, state);
+    }
+    if (to.over && !opts.climbFree) ft += climbOverFt(to.over);
+  }
+  return ft;
+}
+
+/** Extra movement for climbing over a low wall `over` ft above you: up and down, each foot costing 1 extra. */
+export function climbOverFt(over: number): number {
+  return Math.ceil((2 * over) / 5) * 5;
 }

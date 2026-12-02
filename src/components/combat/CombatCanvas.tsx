@@ -3,17 +3,20 @@ import type { Camera, Cell, Point, Ruler, Scenario, Template, TemplateKind, Toke
 import { screenToImage, imageToScreen } from '../../lib/gridMath';
 import { cellAt, gridToImage, imageToGrid, snapAngle, snapHalf } from '../../lib/snap';
 import { cellsInTemplate, handlePoint } from '../../lib/templates';
-import { moveToken, uid } from '../../lib/scenario';
+import { moveToken, tokenZAt, uid } from '../../lib/scenario';
+import { groundAt, paintElevation } from '../../lib/elevation';
 import { HANDLE_R, cameraForView, drawScene } from '../../lib/renderScene';
+import { drawTag } from '../../lib/draw';
 import { NO_FOG, brushCells, brushStroke, cellsInRect, paintFog } from '../../lib/fog';
 import { stepPath } from '../../lib/distance';
-import { movementBlocker, snapWallPoint, wallAt } from '../../lib/walls';
+import { snapWallPoint, stepRule, wallAt } from '../../lib/walls';
 import { effectiveFog } from '../../lib/vision';
 import { useViewport } from '../../hooks/useViewport';
 import type { ScenarioStore } from '../../hooks/useScenario';
 
-export type Tool = 'select' | 'ruler' | 'template' | 'fog' | 'walls';
-export type WallMode = 'wall' | 'door' | 'erase';
+export type Tool = 'select' | 'ruler' | 'template' | 'fog' | 'walls' | 'elevation';
+export type WallMode = 'wall' | 'door' | 'height' | 'erase';
+export type MeasureMode = 'squares' | 'tokens';
 export type FogMode = 'reveal' | 'cover';
 export type Selection = { kind: 'token'; id: string } | { kind: 'template'; id: string } | null;
 export type { Ruler } from '../../types';
@@ -49,6 +52,15 @@ interface Props {
   /** Fog brush diameter in squares. */
   fogBrush: number;
   wallMode: WallMode;
+  /** Height for new walls (and the Set height mode); null = full height. */
+  wallHeight: number | null;
+  measureMode: MeasureMode;
+  /** Elevation tool: height to paint (ft) and brush diameter in squares. */
+  elevHeight: number;
+  elevBrush: number;
+  /** Ctrl-click with the elevation tool picks up the height under the pointer. */
+  onPickHeight: (ft: number) => void;
+  showElevation: boolean;
   /** Squares token vision sees right now, or null when vision is off. */
   visible: Set<string> | null;
   /** Reports the token under the pointer (for the players screen's conditions popup). */
@@ -63,12 +75,24 @@ type Drag =
   | { kind: 'tplMove'; id: string; startG: Point; origin: Point }
   | { kind: 'tplRotate'; id: string }
   | { kind: 'tplNew'; tpl: Template }
-  | { kind: 'ruler'; a: Cell }
+  | { kind: 'ruler'; a: Cell; from?: string }
+  | { kind: 'elevPaint'; last: Cell; ft: number }
+  | { kind: 'elevRect'; a: Cell; ft: number }
   | { kind: 'fogPaint'; last: Cell; reveal: boolean }
   | { kind: 'fogRect'; a: Cell; reveal: boolean };
 
 
 const ANGLE_STEP = 15;
+
+/** Paint ground heights, keeping the same scenario object when nothing changes. */
+function paintElev(s: Scenario, cells: Cell[], ft: number): Scenario {
+  const next = paintElevation(s.elevation, cells, ft);
+  return next === s.elevation ? s : { ...s, elevation: next };
+}
+
+function drawTagAt(canvas: HTMLCanvasElement, text: string, x: number, y: number) {
+  drawTag(canvas.getContext('2d')!, text, x, y, '700 12px system-ui, sans-serif');
+}
 
 /** Replace one token, returning the same scenario object when nothing changed. */
 function mapToken(s: Scenario, id: string, fn: (t: Token) => Token): Scenario {
@@ -95,6 +119,8 @@ function mapTemplate(s: Scenario, id: string, fn: (t: Template) => Template): Sc
 
 export default function CombatCanvas(props: Props) {
   const { image, store, scenario, tool, selection, onSelect, draft, onTemplateCreated, ruler, onRuler, apiRef, showFog, fogMode, fogBrush, onCamera, wallMode, visible, onHoverToken } = props;
+  const { wallHeight, measureMode, elevHeight, elevBrush, onPickHeight, showElevation } = props;
+  const brushSize = tool === 'elevation' ? elevBrush : fogBrush;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { view, setView, size, fit, zoomBy } = useViewport(canvasRef, image);
   const grid = scenario.grid;
@@ -103,6 +129,7 @@ export default function CombatCanvas(props: Props) {
   const [hoverToken, setHoverToken] = useState<string | null>(null);
   useEffect(() => onHoverToken?.(hoverToken), [hoverToken, onHoverToken]);
   const [fogRect, setFogRect] = useState<{ a: Cell; b: Cell; reveal: boolean } | null>(null);
+  const [elevRect, setElevRect] = useState<{ a: Cell; b: Cell; ft: number } | null>(null);
   /** Square under the pointer while the fog tool is active, for the brush outline. */
   const [brushAt, setBrushAt] = useState<Cell | null>(null);
   /** Walls tool: where the line being drawn continues from, and the corner under the pointer. */
@@ -169,7 +196,7 @@ export default function CombatCanvas(props: Props) {
   useEffect(() => {
     const canvas = canvasRef.current!;
     const fog = scenario.fog ? effectiveFog(scenario.fog, visible) : undefined;
-    drawScene(canvas, { ...scenario, fog, ruler, activeToken: scenario.combat?.turn ?? null }, {
+    drawScene(canvas, { ...scenario, fog, ruler, activeToken: scenario.combat?.turn ?? null, showElevation: showElevation || tool === 'elevation' }, {
       image,
       view,
       size,
@@ -209,7 +236,7 @@ export default function CombatCanvas(props: Props) {
       }
       ctx.restore();
     }
-    if (tool === 'fog' && brushAt && !fogRect) {
+    if ((tool === 'fog' || tool === 'elevation') && brushAt && !fogRect && !elevRect) {
       // Outline of the squares the brush will paint.
       const ctx = canvas.getContext('2d')!;
       const cs = grid.cellSize * view.scale;
@@ -217,20 +244,35 @@ export default function CombatCanvas(props: Props) {
       ctx.beginPath();
       ctx.rect(view.x, view.y, image.naturalWidth * view.scale, image.naturalHeight * view.scale);
       ctx.clip();
-      ctx.fillStyle = fogMode === 'reveal' ? 'rgba(255, 216, 74, 0.16)' : 'rgba(8, 10, 16, 0.35)';
-      ctx.strokeStyle = '#ffd84a';
+      ctx.fillStyle = tool === 'elevation' ? 'rgba(125, 211, 252, 0.22)' : fogMode === 'reveal' ? 'rgba(255, 216, 74, 0.16)' : 'rgba(8, 10, 16, 0.35)';
+      ctx.strokeStyle = tool === 'elevation' ? '#7dd3fc' : '#ffd84a';
       ctx.lineWidth = 1.5;
-      for (const c of brushCells(brushAt, fogBrush)) {
+      for (const c of brushCells(brushAt, brushSize)) {
         const p = toScreen(c);
         ctx.fillRect(p.x, p.y, cs, cs);
       }
-      const r = (fogBrush / 2) * cs;
+      const r = (brushSize / 2) * cs;
       const center = toScreen({ x: brushAt.x + 0.5, y: brushAt.y + 0.5 });
       ctx.beginPath();
-      if (fogBrush <= 1) ctx.rect(center.x - cs / 2, center.y - cs / 2, cs, cs);
+      if (brushSize <= 1) ctx.rect(center.x - cs / 2, center.y - cs / 2, cs, cs);
       else ctx.arc(center.x, center.y, r, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
+      if (tool === 'elevation') drawTagAt(canvas, `${elevHeight} ft`, center.x, center.y - Math.max(r, cs / 2) - 12);
+    }
+    if (elevRect) {
+      const ctx = canvas.getContext('2d')!;
+      const a = toScreen({ x: Math.min(elevRect.a.x, elevRect.b.x), y: Math.min(elevRect.a.y, elevRect.b.y) });
+      const b = toScreen({ x: Math.max(elevRect.a.x, elevRect.b.x) + 1, y: Math.max(elevRect.a.y, elevRect.b.y) + 1 });
+      ctx.save();
+      ctx.fillStyle = 'rgba(125, 211, 252, 0.22)';
+      ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      ctx.restore();
+      drawTagAt(canvas, `${elevRect.ft} ft`, (a.x + b.x) / 2, a.y - 12);
     }
     if (fogRect) {
       // Preview of a rectangle reveal/cover.
@@ -246,7 +288,7 @@ export default function CombatCanvas(props: Props) {
       ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
       ctx.restore();
     }
-  }, [image, view, grid, size, scenario, selection, tplCells, newTpl, newTplCells, ruler, imgTick, hoverToken, showFog, fogRect, brushAt, fogBrush, fogMode, tool, visible, wallHover, chainStart, wallMode]);
+  }, [image, view, grid, size, scenario, selection, tplCells, newTpl, newTplCells, ruler, imgTick, hoverToken, showFog, fogRect, elevRect, brushAt, brushSize, fogMode, tool, visible, wallHover, chainStart, wallMode, elevHeight, showElevation]);
 
   // ---------- interaction ----------
   const local = (e: { clientX: number; clientY: number }): Point => {
@@ -315,6 +357,18 @@ export default function CombatCanvas(props: Props) {
         if (near) store.change((s) => ({ ...s, walls: (s.walls ?? []).filter((w) => w.id !== near.id) }));
         return;
       }
+      if (wallMode === 'height') {
+        if (near)
+          store.change((s) => ({
+            ...s,
+            walls: (s.walls ?? []).map((w) => {
+              if (w.id !== near.id) return w;
+              const { height: _h, ...rest } = w;
+              return wallHeight === null ? rest : { ...rest, height: wallHeight };
+            }),
+          }));
+        return;
+      }
       if (wallMode === 'door' && near && !chainStart) {
         store.change((s) => ({ ...s, walls: (s.walls ?? []).map((w) => (w.id === near.id ? { ...w, door: !w.door, open: false } : w)) }));
         return;
@@ -325,7 +379,13 @@ export default function CombatCanvas(props: Props) {
         return;
       }
       if (chainStart) {
-        const wall: Wall = { id: uid(), a: chainStart, b: pt, ...(wallMode === 'door' ? { door: true, open: false } : {}) };
+        const wall: Wall = {
+          id: uid(),
+          a: chainStart,
+          b: pt,
+          ...(wallMode === 'door' ? { door: true, open: false } : {}),
+          ...(wallHeight !== null ? { height: wallHeight } : {}),
+        };
         store.change((s) => ({ ...s, walls: [...(s.walls ?? []), wall] }));
       }
       setChainStart(pt);
@@ -334,8 +394,36 @@ export default function CombatCanvas(props: Props) {
 
     if (tool === 'ruler') {
       const a = cellAt(g);
+      if (measureMode === 'tokens') {
+        const from = tokenAt(g);
+        if (!from) {
+          onRuler(null);
+          return;
+        }
+        onRuler({ a, b: a, from: from.id });
+        drag.current = { kind: 'ruler', a, from: from.id };
+        return;
+      }
       onRuler({ a, b: a });
       drag.current = { kind: 'ruler', a };
+      return;
+    }
+
+    if (tool === 'elevation') {
+      const c = cellAt(g);
+      if (e.ctrlKey || e.metaKey) {
+        onPickHeight(groundAt(scenario.elevation, c));
+        return;
+      }
+      const ft = e.altKey ? 0 : elevHeight; // Alt paints flat ground
+      store.checkpoint();
+      if (e.shiftKey) {
+        drag.current = { kind: 'elevRect', a: c, ft };
+        setElevRect({ a: c, b: c, ft });
+      } else {
+        drag.current = { kind: 'elevPaint', last: c, ft };
+        store.update((s) => paintElev(s, brushCells(c, elevBrush), ft));
+      }
       return;
     }
 
@@ -384,7 +472,7 @@ export default function CombatCanvas(props: Props) {
       drag.current = { kind: 'token', id: tok.id, grab: { x: g.x - tok.x, y: g.y - tok.y } };
       return;
     }
-    const door = showFog ? doorAt(g) : undefined;
+    const door = doorAt(g);
     if (door) {
       store.change((s) => ({ ...s, walls: (s.walls ?? []).map((w) => (w.id === door.id ? { ...w, open: !w.open } : w)) }));
       return;
@@ -405,7 +493,7 @@ export default function CombatCanvas(props: Props) {
     if (!d) {
       const g = toGrid(p);
       setHoverToken(tokenAt(g)?.id ?? null);
-      if (tool === 'fog') {
+      if (tool === 'fog' || tool === 'elevation') {
         const c = cellAt(g);
         setBrushAt((b) => (b && b.x === c.x && b.y === c.y ? b : c));
       }
@@ -414,7 +502,7 @@ export default function CombatCanvas(props: Props) {
         setWallHover((w) => (w && w.x === h.x && w.y === h.y ? w : h));
       }
       if (tool === 'select') {
-        setHoverCursor(handleAt(p) || (showFog && doorAt(g) && !tokenAt(g)) ? 'pointer' : tokenAt(g) || templateAt(g) ? 'move' : null);
+        setHoverCursor(handleAt(p) || (doorAt(g) && !tokenAt(g)) ? 'pointer' : tokenAt(g) || templateAt(g) ? 'move' : null);
       }
       return;
     }
@@ -433,9 +521,9 @@ export default function CombatCanvas(props: Props) {
         const y = Math.round(g.y - d.grab.y);
         store.update((s) =>
           mapToken(s, d.id, (t) => {
-            // In split mode, walls and closed doors stop the token unless the DM turned that off.
-            const blocker = showFog && s.blockMovement !== false ? movementBlocker(s.walls, t.size) : undefined;
-            return moveToken(t, x, y, s.diagonalLimit, blocker);
+            // Walls and closed doors stop the token unless the DM turned that off; low walls can be climbed or flown over.
+            const rule = s.blockMovement !== false ? stepRule(s.walls, t, s.elevation) : undefined;
+            return moveToken(t, x, y, s.diagonalLimit, rule, s.elevation ? tokenZAt(s.elevation, t) : undefined);
           }),
         );
         break;
@@ -458,8 +546,24 @@ export default function CombatCanvas(props: Props) {
         }
         break;
       }
-      case 'ruler':
-        onRuler({ a: d.a, b: cellAt(g) });
+      case 'ruler': {
+        if (d.from) {
+          const over = tokenAt(g);
+          onRuler({ a: d.a, b: cellAt(g), from: d.from, ...(over && over.id !== d.from ? { to: over.id } : {}) });
+        } else onRuler({ a: d.a, b: cellAt(g) });
+        break;
+      }
+      case 'elevPaint': {
+        const c = cellAt(g);
+        if (c.x === d.last.x && c.y === d.last.y) break;
+        const cells = brushStroke(stepPath(d.last, c), elevBrush);
+        d.last = c;
+        setBrushAt(c);
+        store.update((s) => paintElev(s, cells, d.ft));
+        break;
+      }
+      case 'elevRect':
+        setElevRect({ a: d.a, b: cellAt(g), ft: d.ft });
         break;
       case 'fogPaint': {
         const c = cellAt(g);
@@ -491,7 +595,12 @@ export default function CombatCanvas(props: Props) {
       store.update((s) => ({ ...s, fog: paintFog(s.fog ?? NO_FOG, cells, d.reveal) }));
       setFogRect(null);
     }
-    if (d.kind === 'token' || d.kind === 'tplMove' || d.kind === 'tplRotate' || d.kind === 'fogPaint' || d.kind === 'fogRect') store.settle();
+    if (d.kind === 'elevRect' && elevRect) {
+      const cells = cellsInRect(elevRect.a, elevRect.b);
+      store.update((s) => paintElev(s, cells, d.ft));
+      setElevRect(null);
+    }
+    if (d.kind === 'token' || d.kind === 'tplMove' || d.kind === 'tplRotate' || d.kind === 'fogPaint' || d.kind === 'fogRect' || d.kind === 'elevPaint' || d.kind === 'elevRect') store.settle();
     if (d.kind === 'tplNew') {
       setNewTpl(null);
       onTemplateCreated(d.tpl);
@@ -499,7 +608,7 @@ export default function CombatCanvas(props: Props) {
   };
 
   const cursor =
-    tool === 'ruler' || tool === 'template' || tool === 'fog' || tool === 'walls'
+    tool === 'ruler' || tool === 'template' || tool === 'fog' || tool === 'walls' || tool === 'elevation'
       ? 'crosshair'
       : drag.current?.kind === 'pan'
         ? 'grabbing'

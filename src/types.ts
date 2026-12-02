@@ -27,6 +27,15 @@ export interface Cell {
   y: number;
 }
 
+/**
+ * A square on a token's trail. `z` is the token's absolute height there (ground + elevation, feet);
+ * `over` is how many feet it climbed to get over a low wall on the step into this square.
+ */
+export interface TrailPoint extends Cell {
+  z?: number;
+  over?: number;
+}
+
 export type RulerRule = '5-5-5' | '5-10-5';
 
 /** Footprint in squares: 1 = Tiny/Small/Medium, 2 = Large, 3 = Huge, 4 = Gargantuan. */
@@ -58,6 +67,10 @@ export interface Token {
   discovered?: boolean;
   /** Reveals fog from this token's point of view (split/remote mode). rangeFt null = unlimited. */
   vision?: { on: boolean; rangeFt: number | null };
+  /** Feet above the ground it stands on (flying, climbing). Absent = 0. */
+  elevation?: number;
+  /** Has a climb speed (or the DM waives climbing): climbing costs no extra movement. */
+  climbSpeed?: boolean;
   size: TokenSize;
   /** Top-left square of the footprint. */
   x: number;
@@ -65,7 +78,7 @@ export interface Token {
   /** Where the token stood when the current turn started. */
   start: Cell;
   /** Top-left positions visited this turn, starting with `start`. */
-  trail: Cell[];
+  trail: TrailPoint[];
 }
 
 /**
@@ -109,6 +122,10 @@ export interface Scenario {
   fog?: FogState;
   /** Walls and doors that block token vision. */
   walls?: Wall[];
+  /** Ground height in feet per square ("x,y"); only non-zero squares are stored. Negative = pit. */
+  elevation?: Record<string, number>;
+  /** Height changes cost double movement (climbing), except for creatures with a climb speed. */
+  climbCost?: boolean;
   /** Walls and closed doors stop tokens being dragged through them (split/remote mode). Absent means on. */
   blockMovement?: boolean;
   /** Initiative order while a combat is running. Absent = no combat. */
@@ -150,6 +167,8 @@ export interface Wall {
   b: Point;
   door?: boolean;
   open?: boolean;
+  /** Feet above the ground it stands on. Absent = full height (blocks everything). */
+  height?: number;
 }
 
 export interface PlayersSettings {
@@ -157,6 +176,8 @@ export interface PlayersSettings {
   followDm: boolean;
   shareRuler: boolean;
   shareTrails: boolean;
+  /** Show painted elevation on the players screen. Absent = true. */
+  showElevation?: boolean;
 }
 
 export const DEFAULT_PLAYERS: PlayersSettings = { followDm: true, shareRuler: true, shareTrails: true };
@@ -172,6 +193,13 @@ export interface Camera {
 export interface Ruler {
   a: Cell;
   b: Cell;
+  /** Token-to-token measuring: the two tokens. */
+  from?: string;
+  to?: string;
+  /** Distance text worked out by the DM screen (includes height). */
+  label?: string;
+  /** Cover text (DM only; not sent to players). */
+  cover?: string;
 }
 
 export const DEFAULT_DIAGONAL_LIMIT = 1;

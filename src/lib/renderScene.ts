@@ -3,6 +3,7 @@ import { imageToScreen } from './gridMath';
 import { gridToImage } from './snap';
 import { cubeSigns, handlePoint, templateDir } from './templates';
 import { gridDistanceFt, pathDistanceFt, stepPathLimited } from './distance';
+import { elevationRegions, heightEdges, tokenZ, type ElevationRegion, type HeightEdge } from './elevation';
 import { initials } from './scenario';
 import { getIcon } from './tokenIcons';
 import { describe as describeCondition, type ConditionView } from './conditions';
@@ -23,6 +24,11 @@ export interface SceneData {
   walls?: Wall[];
   /** Creature whose turn it is (initiative), drawn with a gold double ring. */
   activeToken?: string | null;
+  /** Ground heights in feet per square. */
+  elevation?: Record<string, number>;
+  /** Draw the elevation tint and labels (token heights are always shown). */
+  showElevation?: boolean;
+  climbCost?: boolean;
 }
 
 export type SceneSelection = { kind: 'token'; id: string } | { kind: 'template'; id: string } | null;
@@ -147,6 +153,26 @@ function drawHiddenMark(ctx: CanvasRenderingContext2D, x: number, y: number, r: 
   ctx.restore();
 }
 
+/** Height of a token above 0: "↑30" pill. Sky blue when the creature itself is off the ground (flying). */
+function drawHeightBadge(ctx: CanvasRenderingContext2D, z: number, flying: boolean, x: number, y: number, h: number) {
+  const text = `${z > 0 ? '↑' : '↓'}${Math.abs(z)}`;
+  ctx.save();
+  ctx.font = `800 ${h * 1.05}px system-ui, sans-serif`;
+  const w = ctx.measureText(text).width + h * 0.9;
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - h * 0.75, w, h * 1.5, h * 0.75);
+  ctx.fillStyle = flying ? '#7dd3fc' : '#111';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = flying ? '#0c4a6e' : '#fbbf24';
+  ctx.stroke();
+  ctx.fillStyle = flying ? '#0c2236' : '#fde68a';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x, y + 0.5);
+  ctx.restore();
+}
+
 /** Fog over every unrevealed square of the map. Solid for players, see-through for the DM. */
 function drawFog(ctx: CanvasRenderingContext2D, fog: FogState, o: RenderOptions, grid: GridConfig, toScreen: (p: Point) => Point, cs: number) {
   const { image, view } = o;
@@ -226,18 +252,87 @@ function drawWalls(ctx: CanvasRenderingContext2D, walls: Wall[], toScreen: (p: P
         ctx.fill();
       }
     } else {
+      const low = typeof w.height === 'number';
+      const lw = low ? Math.max(2, width * 0.6) : width;
       ctx.strokeStyle = '#111';
-      ctx.lineWidth = width + 3;
+      ctx.lineWidth = lw + 3;
+      ctx.setLineDash(low ? [lw * 2.2, lw * 1.2] : []);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
-      ctx.strokeStyle = '#e879f9';
-      ctx.lineWidth = width;
+      ctx.strokeStyle = low ? '#f0abfc' : '#e879f9';
+      ctx.lineWidth = lw;
       ctx.stroke();
+      ctx.setLineDash([]);
     }
   }
   ctx.restore();
+  // Height tags on low walls and doors, drawn last so lines don't cover them.
+  for (const w of walls) {
+    if (typeof w.height !== 'number' || cs < 14) continue;
+    const a = toScreen(w.a);
+    const b = toScreen(w.b);
+    drawTag(ctx, `${w.height} ft`, (a.x + b.x) / 2, (a.y + b.y) / 2 - (w.door ? 14 : 0), '700 11px system-ui, sans-serif');
+  }
+}
+
+/** Tint for a ground height: warm and stronger the higher, cool for pits. */
+export function elevationColor(ft: number): string {
+  if (ft < 0) {
+    const k = Math.min(1, -ft / 30);
+    return `hsla(212, 85%, ${55 - k * 15}%, ${0.22 + k * 0.2})`;
+  }
+  const k = Math.min(1, ft / 40);
+  return `hsla(${48 - k * 48}, 95%, ${55 - k * 10}%, ${0.2 + k * 0.22})`;
+}
+
+const regionCache = new WeakMap<Record<string, number>, { regions: ElevationRegion[]; edges: HeightEdge[] }>();
+function regionsFor(elev: Record<string, number>) {
+  let r = regionCache.get(elev);
+  if (!r) {
+    r = { regions: elevationRegions(elev), edges: heightEdges(elev) };
+    regionCache.set(elev, r);
+  }
+  return r;
+}
+
+/** Painted ground heights: a tint per height, outlines where the height changes, one label per region. */
+function drawElevation(ctx: CanvasRenderingContext2D, elev: Record<string, number>, toScreen: (p: Point) => Point, cs: number) {
+  const { regions, edges } = regionsFor(elev);
+  ctx.save();
+  const byHeight = new Map<number, Path2D>();
+  for (const [k, ft] of Object.entries(elev)) {
+    const [x, y] = k.split(',').map(Number);
+    let path = byHeight.get(ft);
+    if (!path) byHeight.set(ft, (path = new Path2D()));
+    const p = toScreen({ x, y });
+    path.rect(p.x - 0.25, p.y - 0.25, cs + 0.5, cs + 0.5);
+  }
+  for (const [ft, path] of byHeight) {
+    ctx.fillStyle = elevationColor(ft);
+    ctx.fill(path);
+  }
+  ctx.lineCap = 'round';
+  const outline = new Path2D();
+  for (const e of edges) {
+    const a = toScreen(e.a);
+    const b = toScreen(e.b);
+    outline.moveTo(a.x, a.y);
+    outline.lineTo(b.x, b.y);
+  }
+  ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+  ctx.lineWidth = Math.max(2, Math.min(4, cs * 0.06)) + 2;
+  ctx.stroke(outline);
+  ctx.strokeStyle = 'rgba(255, 236, 190, 0.95)';
+  ctx.lineWidth = Math.max(1.5, Math.min(3, cs * 0.045));
+  ctx.stroke(outline);
+  ctx.restore();
+  if (cs < 12) return;
+  for (const r of regions) {
+    const p = toScreen({ x: r.label.x + 0.5, y: r.label.y + 0.25 });
+    drawTag(ctx, `${r.ft > 0 ? '' : '−'}${Math.abs(r.ft)} ft`, p.x, p.y, '700 11px system-ui, sans-serif');
+  }
 }
 
 /** Screen view that shows `camera` inside a viewport of size w×h (letterboxed). */
@@ -263,6 +358,7 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
   const sel = opt.selection ?? null;
 
   const markHidden = opt.audience === 'dm' && opt.showFog;
+  if (scene.elevation && scene.showElevation !== false) drawElevation(ctx, scene.elevation, toScreen, cs);
 
   const drawTemplate = (t: Template, cells: Cell[], selected: boolean) => {
     const hidden = markHidden && !!t.hidden;
@@ -354,7 +450,7 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
 
   // Fog goes over the map, areas and trails but under tokens, so the DM can still see and move them.
   if (opt.showFog && scene.fog?.enabled) drawFog(ctx, scene.fog, opt, grid, toScreen, cs);
-  if (opt.audience === 'dm' && opt.showFog && scene.walls?.length) drawWalls(ctx, scene.walls, toScreen, cs);
+  if (opt.audience === 'dm' && scene.walls?.length) drawWalls(ctx, scene.walls, toScreen, cs);
 
   // Tokens. Name and distance tags are drawn afterwards so neighbours never cover them.
   const tags: [string, number, number, string?][] = [];
@@ -424,6 +520,8 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
     }
     ctx.restore();
     if (hidden) drawHiddenMark(ctx, c.x + r * 0.72, c.y + r * 0.72, Math.max(8, Math.min(r * 0.34, 12)));
+    const z = tokenZ(scene.elevation, t);
+    if (z !== 0) drawHeightBadge(ctx, z, !!t.elevation, c.x - r * 0.62, c.y + r * 0.78, Math.max(8, Math.min(r * 0.3, 12)));
     if (t.label && (t.icon || t.image)) {
       const br = Math.max(8, Math.min(r * 0.38, 14));
       const bx = c.x - r * 0.72;
@@ -461,14 +559,42 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
     }
     if (cs >= 18) tags.push([t.name, c.x, c.y + r + 12]);
     if (t.trail.length > 1) {
-      tags.push([`${pathDistanceFt(t.trail, scene.rulerRule)} ft`, c.x, c.y - r - (conds.length ? br + 12 : 12), '700 12px system-ui, sans-serif']);
+      tags.push([`${pathDistanceFt(t.trail, scene.rulerRule, { climbDouble: scene.climbCost, climbFree: t.climbSpeed })} ft`, c.x, c.y - r - (conds.length ? br + 12 : 12), '700 12px system-ui, sans-serif']);
     }
   }
   for (const [text, x, y, font] of tags) drawTag(ctx, text, x, y, font);
 
   // Ruler.
   const ruler = scene.ruler;
-  if (ruler) {
+  if (ruler && (ruler.from || ruler.to)) {
+    // Token to token: a straight line between the two creatures (or to the pointer while dragging).
+    const center = (id: string | undefined, c: Cell) => {
+      const t = id ? scene.tokens.find((x) => x.id === id) : undefined;
+      return toScreen(t ? { x: t.x + t.size / 2, y: t.y + t.size / 2 } : { x: c.x + 0.5, y: c.y + 0.5 });
+    };
+    const a = center(ruler.from, ruler.a);
+    const b = center(ruler.to, ruler.b);
+    ctx.save();
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    for (const p of [a, b]) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fill();
+    }
+    ctx.restore();
+    const text = [ruler.label, ruler.cover].filter(Boolean).join(' · ');
+    if (text) drawTag(ctx, text, (a.x + b.x) / 2, (a.y + b.y) / 2 - 16, '700 14px system-ui, sans-serif');
+  } else if (ruler) {
     const half = 0.5;
     const route = [ruler.a, ...stepPathLimited(ruler.a, ruler.b, scene.diagonalLimit)];
     ctx.save();
@@ -499,7 +625,7 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
       ctx.fill();
     }
     ctx.restore();
-    drawTag(ctx, `${gridDistanceFt(ruler.a, ruler.b, scene.rulerRule, scene.diagonalLimit)} ft`, b.x, b.y - 20, '700 14px system-ui, sans-serif');
+    drawTag(ctx, ruler.label ?? `${gridDistanceFt(ruler.a, ruler.b, scene.rulerRule, scene.diagonalLimit)} ft`, b.x, b.y - 20, '700 14px system-ui, sans-serif');
   }
 
   // Condition names for the hovered token, or else the selected one.

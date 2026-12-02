@@ -8,11 +8,12 @@ interface Snapshot {
   fog: FogState | undefined;
   walls: Wall[] | undefined;
   combat: Combat | undefined;
+  elevation: Record<string, number> | undefined;
 }
 
 const LIMIT = 200;
 
-/** Current scenario with autosave and undo/redo over tokens, templates and fog. */
+/** Current scenario with autosave and undo/redo over tokens, templates, fog, walls, combat and elevation. */
 export function useScenario() {
   const [scenario, setScenario] = useState<Scenario | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -64,6 +65,7 @@ export function useScenario() {
           fog: current.current.fog,
           walls: current.current.walls,
           combat: current.current.combat,
+          elevation: current.current.elevation,
         }
       : null;
 
@@ -86,7 +88,7 @@ export function useScenario() {
   const settle = useCallback(() => {
     const top = past.current[past.current.length - 1];
     const s = current.current;
-    if (top && s && top.tokens === s.tokens && top.templates === s.templates && top.fog === s.fog && top.walls === s.walls && top.combat === s.combat) {
+    if (top && s && top.tokens === s.tokens && top.templates === s.templates && top.fog === s.fog && top.walls === s.walls && top.combat === s.combat && top.elevation === s.elevation) {
       past.current.pop();
       sync();
     }

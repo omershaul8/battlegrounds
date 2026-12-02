@@ -18,6 +18,9 @@ export interface PlayerScene {
   focusToken?: string | null;
   /** Turn order as players may see it; no initiative numbers. */
   initiative?: PlayerInitiative;
+  /** Ground heights of squares players have seen (absent when the DM hides elevation). */
+  elevation?: Record<string, number>;
+  climbCost?: boolean;
 }
 
 export interface PlayerInitiative {
@@ -42,6 +45,8 @@ function publicToken(t: Token, shareTrails: boolean): Token {
     start: shareTrails ? t.start : { x: t.x, y: t.y },
     trail: shareTrails ? t.trail : [{ x: t.x, y: t.y }],
     ...(t.vision ? { vision: t.vision } : {}),
+    ...(t.elevation ? { elevation: t.elevation } : {}),
+    ...(t.climbSpeed ? { climbSpeed: true } : {}),
   };
   if (!t.secretConditions && t.conditions?.length) out.conditions = t.conditions;
   return out;
@@ -83,6 +88,25 @@ export function toPlayerScene(
     }
     initiative = { round: s.combat.round, active: s.combat.turn && seen.has(s.combat.turn) ? s.combat.turn : null, entries };
   }
+  // Elevation: only for squares players can see or have seen, so unexplored terrain doesn't give anything away.
+  let elevation: Record<string, number> | undefined;
+  if (s.elevation && players.showElevation !== false) {
+    if (!fog.enabled) elevation = s.elevation;
+    else {
+      const known = new Set([...fog.revealed, ...(fog.vision ? fog.explored ?? [] : [])]);
+      elevation = Object.fromEntries(Object.entries(s.elevation).filter(([k]) => known.has(k)));
+    }
+  }
+  // Token measuring is only shared when players can see both creatures; cover stays with the DM.
+  let ruler: Ruler | null = players.shareRuler ? ui.ruler : null;
+  if (ruler?.from || ruler?.to) {
+    const ids = new Set(tokens.map((t) => t.id));
+    if ((ruler.from && !ids.has(ruler.from)) || (ruler.to && !ids.has(ruler.to))) ruler = null;
+  }
+  if (ruler?.cover !== undefined) {
+    const { cover: _cover, ...rest } = ruler;
+    ruler = rest;
+  }
   return {
     grid: s.grid,
     tokens,
@@ -90,9 +114,11 @@ export function toPlayerScene(
     rulerRule: s.rulerRule,
     diagonalLimit: s.diagonalLimit,
     fog,
-    ruler: players.shareRuler ? ui.ruler : null,
+    ruler,
     camera: ui.camera,
     focusToken: focus?.id ?? null,
     ...(initiative ? { initiative } : {}),
+    ...(elevation ? { elevation } : {}),
+    ...(s.climbCost ? { climbCost: true } : {}),
   };
 }

@@ -2,7 +2,8 @@ import { useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_DIAGONAL_LIMIT, type RulerRule, type Scenario, type Template, type TemplateKind, type Token, type TokenSize } from '../../types';
 import type { Selection, TemplateDraft, Tool } from './CombatCanvas';
 import type { ScenarioStore } from '../../hooks/useScenario';
-import { SIZE_NAMES, TEMPLATE_NAMES, freeSpotNear, newToken, resetTrail, tokensInCells } from '../../lib/scenario';
+import { SIZE_NAMES, TEMPLATE_NAMES, freeSpotNear, newToken, resetTrail, setTokenElevation, tokensInCells } from '../../lib/scenario';
+import { snap5, tokenGround } from '../../lib/elevation';
 import { countDiagonals, pathDistanceFt } from '../../lib/distance';
 import { cellsInTemplate } from '../../lib/templates';
 import { getIcon } from '../../lib/tokenIcons';
@@ -39,6 +40,9 @@ interface Props {
   split: boolean;
   playersPanel: ReactNode;
   initiativePanel: ReactNode;
+  /** DM screen: draw the painted elevation. */
+  showElevation: boolean;
+  onShowElevation: (on: boolean) => void;
 }
 
 function readPortrait(file: File): Promise<string> {
@@ -113,6 +117,10 @@ export default function CombatSidebar(p: Props) {
   const areaColor = template?.color ?? draft.color;
   const setArea = (patch: Partial<TemplateDraft>) => (template ? changeTemplate(patch) : onDraft({ ...draft, ...patch }));
   const trackEdit = { onFocus: store.checkpoint, onBlur: store.settle };
+  const moved = (t: Token) => pathDistanceFt(t.trail, rule, { climbDouble: scenario.climbCost, climbFree: t.climbSpeed });
+  const setElevation = (ft: number, record = true) =>
+    token && (record ? store.change : store.update)((s) => ({ ...s, tokens: s.tokens.map((t) => (t.id === token.id ? setTokenElevation(t, ft, s.elevation) : t)) }));
+  const ground = token ? tokenGround(scenario.elevation, token) : 0;
 
   return (
     <aside className="panel">
@@ -206,6 +214,25 @@ export default function CombatSidebar(p: Props) {
               {([1, 2, 3, 4] as TokenSize[]).map((n) => <option key={n} value={n}>{SIZE_NAMES[n]}</option>)}
             </select>
           </label>
+          <div className="field">
+            <span>Elevation above the ground</span>
+            <div className="row elev-row">
+              <button type="button" aria-label="Lower 5 ft" title="Lower 5 ft (Page Down)" onClick={() => setElevation((token.elevation ?? 0) - 5)}>−5</button>
+              <input id="token-elevation" type="number" step={5} aria-label="Elevation in feet" value={token.elevation ?? 0} {...trackEdit}
+                onChange={(e) => { const n = parseFloat(e.target.value); if (Number.isFinite(n)) setElevation(snap5(n), false); }} />
+              <button type="button" aria-label="Raise 5 ft" title="Raise 5 ft (Page Up)" onClick={() => setElevation((token.elevation ?? 0) + 5)}>+5</button>
+              <span className="hint">ft</span>
+            </div>
+            <p className="hint" id="token-height-info">
+              {ground !== 0 || token.elevation
+                ? `Ground ${ground} ft · total ${ground + (token.elevation ?? 0)} ft${(token.elevation ?? 0) > 0 ? ' (flying or climbing)' : ''}`
+                : 'On the ground. Raise it for flying creatures; changes count as movement.'}
+            </p>
+          </div>
+          <label className="check">
+            <input id="token-climb" type="checkbox" checked={!!token.climbSpeed} onChange={(e) => changeToken({ climbSpeed: e.target.checked || undefined })} />
+            Climb speed (ignore climbing cost)
+          </label>
           <div className="row">
             <button onClick={() => portraitInput.current?.click()}>{token.image ? 'Change picture' : 'Add picture'}</button>
             {token.image && <button onClick={() => changeToken({ image: undefined })}>Remove picture</button>}
@@ -220,7 +247,7 @@ export default function CombatSidebar(p: Props) {
             <button onClick={() => store.change((s) => addCombatant(s, token.id))}>Add to initiative</button>
           )}
           <p className="stat">
-            Moved this turn: <strong>{pathDistanceFt(token.trail, rule)} ft</strong>
+            Moved this turn: <strong>{moved(token)} ft</strong>
             {scenario.diagonalLimit !== null && (
               <span className="hint"> · diagonals {Math.min(countDiagonals(token.trail), scenario.diagonalLimit)}/{scenario.diagonalLimit}</span>
             )}
@@ -290,7 +317,7 @@ export default function CombatSidebar(p: Props) {
         ) : (
           <ul className="token-list">
             {scenario.tokens.map((t) => {
-              const ft = pathDistanceFt(t.trail, rule);
+              const ft = moved(t);
               return (
                 <li key={t.id}>
                   <button className={selection?.kind === 'token' && selection.id === t.id ? 'on' : ''} onClick={() => onSelect({ kind: 'token', id: t.id })}>
@@ -363,12 +390,31 @@ export default function CombatSidebar(p: Props) {
             ? 'Tokens and the ruler move diagonally as often as they like.'
             : `After ${scenario.diagonalLimit} diagonal step${scenario.diagonalLimit === 1 ? '' : 's'} in a turn, tokens and the ruler go around in an L shape instead.`}
         </p>
-              {p.split && (
-          <label className="check">
-            <input id="block-movement" type="checkbox" checked={scenario.blockMovement !== false}
-              onChange={(e) => store.update((s) => ({ ...s, blockMovement: e.target.checked }))} />
-            Walls and closed doors block movement
-          </label>
+        <label className="check">
+          <input id="block-movement" type="checkbox" checked={scenario.blockMovement !== false}
+            onChange={(e) => store.update((s) => ({ ...s, blockMovement: e.target.checked }))} />
+          Walls and closed doors block movement
+        </label>
+        <p className="hint">Low walls can be climbed over (up to 5 ft above a creature's feet, at climbing cost) or flown over.</p>
+      </section>
+
+      <section>
+        <h2>Elevation</h2>
+        <label className="check">
+          <input id="show-elevation" type="checkbox" checked={p.showElevation} onChange={(e) => p.onShowElevation(e.target.checked)} />
+          Show painted elevation
+        </label>
+        <label className="check">
+          <input id="climb-cost" type="checkbox" checked={!!scenario.climbCost}
+            onChange={(e) => store.update((s) => ({ ...s, climbCost: e.target.checked || undefined }))} />
+          Height changes cost double (climbing)
+        </label>
+        <p className="hint">
+          Paint ledges and pits with the Height tool (E). Going up or down counts as movement in 3D using the diagonal rule above;
+          creatures with a climb speed never pay double. Falling: 1d6 bludgeoning per 10 ft (max 20d6).
+        </p>
+        {scenario.elevation && (
+          <button onClick={() => store.change((s) => ({ ...s, elevation: undefined }))}>Clear all elevation</button>
         )}
       </section>
 

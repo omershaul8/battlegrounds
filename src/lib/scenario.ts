@@ -1,5 +1,6 @@
-import { DEFAULT_DIAGONAL_LIMIT, type Cell, type GridConfig, type Scenario, type Template, type Token, type TokenSize } from '../types';
+import { DEFAULT_DIAGONAL_LIMIT, type Cell, type GridConfig, type Scenario, type Template, type Token, type TokenSize, type TrailPoint } from '../types';
 import { countDiagonals, stepPathLimited } from './distance';
+import { tokenZ, type ElevationMap } from './elevation';
 
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10);
@@ -36,43 +37,81 @@ export function newToken(p: { name: string; color: string; size: TokenSize; x: n
  * Move a token, extending its trail square by square. Stepping back onto the trail shortens it.
  * `diagonalLimit` caps diagonal steps over the whole turn (null = no limit); once used up,
  * the token walks around in an L shape.
- * `canStep` (e.g. from movementBlocker) can forbid a step; a blocked diagonal is tried as two straight
- * steps, and otherwise the token stops at the last square it could reach.
+ * `canStep` (e.g. from stepRule) can forbid a step (false); a number is the feet climbed over a low wall
+ * on that step. A blocked diagonal is tried as two straight steps, and otherwise the token stops at the
+ * last square it could reach.
+ * `zAt` gives the token's absolute height with its top-left on a square; trail points then record it so
+ * climbing counts as movement.
  */
 export function moveToken(
   t: Token,
   x: number,
   y: number,
   diagonalLimit: number | null = null,
-  canStep?: (from: Cell, to: Cell) => boolean,
+  canStep?: (from: Cell, to: Cell) => boolean | number,
+  zAt?: (c: Cell) => number,
 ): Token {
   if (x === t.x && y === t.y) return t;
-  let trail = t.trail.length ? [...t.trail] : [{ x: t.x, y: t.y }];
+  let trail: TrailPoint[] = t.trail.length ? [...t.trail] : [{ x: t.x, y: t.y }];
+  if (zAt && trail.some((p) => p.z === undefined)) trail = trail.map((p) => (p.z === undefined ? { ...p, z: zAt(p) } : p));
   const left = diagonalLimit === null ? null : Math.max(0, diagonalLimit - countDiagonals(trail));
   let at: Cell = { x: t.x, y: t.y };
-  const visit = (c: Cell) => {
-    const i = trail.findIndex((p) => p.x === c.x && p.y === c.y);
+  const visit = (c: Cell, over: number) => {
+    const z = zAt?.(c);
+    const i = trail.findIndex((p) => p.x === c.x && p.y === c.y && p.z === z);
     if (i >= 0) trail = trail.slice(0, i + 1);
-    else trail.push(c);
+    else trail.push({ x: c.x, y: c.y, ...(z !== undefined ? { z } : {}), ...(over > 0 ? { over } : {}) });
     at = c;
   };
+  const check = (from: Cell, to: Cell): number | false => {
+    if (!canStep) return 0;
+    const r = canStep(from, to);
+    return r === true ? 0 : r;
+  };
   for (const c of stepPathLimited(at, { x, y }, left)) {
-    if (!canStep || canStep(at, c)) {
-      visit(c);
+    const r = check(at, c);
+    if (r !== false) {
+      visit(c, r);
       continue;
     }
     // A blocked diagonal may still be walked around a corner, as two straight steps.
     const diagonal = c.x !== at.x && c.y !== at.y;
-    const around = diagonal
-      ? [{ x: c.x, y: at.y }, { x: at.x, y: c.y }].find((m) => canStep(at, m) && canStep(m, c))
-      : undefined;
-    if (!around) break;
-    visit(around);
-    visit(c);
+    let done = false;
+    if (diagonal) {
+      for (const m of [{ x: c.x, y: at.y }, { x: at.x, y: c.y }]) {
+        const r1 = check(at, m);
+        const r2 = r1 === false ? false : check(m, c);
+        if (r1 !== false && r2 !== false) {
+          visit(m, r1);
+          visit(c, r2);
+          done = true;
+          break;
+        }
+      }
+    }
+    if (!done) break;
   }
   if (at.x === t.x && at.y === t.y && trail.length === t.trail.length) return t;
   return { ...t, x: at.x, y: at.y, trail };
 }
+
+/** Change a token's own height (flying up or down), recording it on the trail so it counts as movement. */
+export function setTokenElevation(t: Token, elevation: number, elev: ElevationMap): Token {
+  if ((t.elevation ?? 0) === elevation) return t;
+  const zOld = (c: Cell) => tokenZ(elev, { ...t, x: c.x, y: c.y });
+  const z = tokenZ(elev, { ...t, elevation });
+  let trail: TrailPoint[] = (t.trail.length ? t.trail : [{ x: t.x, y: t.y }]).map((p) => (p.z === undefined ? { ...p, z: zOld(p) } : p));
+  const i = trail.findIndex((p) => p.x === t.x && p.y === t.y && p.z === z);
+  if (i >= 0) trail = trail.slice(0, i + 1);
+  else trail = [...trail, { x: t.x, y: t.y, z }];
+  const next: Token = { ...t, trail };
+  if (elevation) next.elevation = elevation;
+  else delete next.elevation;
+  return next;
+}
+
+/** zAt for moveToken: the token's absolute height with its top-left on a square. */
+export const tokenZAt = (elev: ElevationMap, t: Token) => (c: Cell) => tokenZ(elev, { ...t, x: c.x, y: c.y });
 
 export function resetTrail(t: Token): Token {
   return { ...t, start: { x: t.x, y: t.y }, trail: [{ x: t.x, y: t.y }] };

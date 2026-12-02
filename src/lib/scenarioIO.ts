@@ -43,6 +43,8 @@ export function exportScenario(s: Scenario, mapDataUrl: string): string {
     walls: s.walls,
     blockMovement: s.blockMovement,
     combat: s.combat,
+    elevation: s.elevation,
+    climbCost: s.climbCost,
   };
   return JSON.stringify(out);
 }
@@ -91,5 +93,16 @@ export function parseScenario(text: string): Scenario {
       ? d.walls.filter((w) => w && typeof w.a?.x === 'number' && typeof w.a?.y === 'number' && typeof w.b?.x === 'number' && typeof w.b?.y === 'number')
       : undefined,
     players: d.players ? { ...DEFAULT_PLAYERS, ...d.players } : undefined,
+    elevation: parseElevation(d.elevation),
+    climbCost: d.climbCost ? true : undefined,
   };
+}
+
+function parseElevation(raw: unknown): Record<string, number> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (/^-?\d+,-?\d+$/.test(k) && typeof v === 'number' && Number.isFinite(v) && v !== 0) out[k] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
