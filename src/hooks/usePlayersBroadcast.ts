@@ -103,5 +103,5 @@ export function usePlayersBroadcast(
     });
   }, [enabled, scene, mapId]);
 
-  return { connected, unsupported };
+  return { connected, unsupported, scene };
 }

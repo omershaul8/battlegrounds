@@ -57,6 +57,15 @@ export default function PlayersPanel({ scenario, store, image, connected, unsupp
         Show movement trails
       </label>
 
+      {scenario.tokens.some((t) => t.discovered) && (
+        <button
+          onClick={() => store.change((s) => ({ ...s, tokens: s.tokens.map(({ discovered: _d, ...t }) => t) }))}
+          title="Creatures players have seen keep their name in the turn strip. This makes unseen ones ??? again."
+        >
+          Forget discovered creatures
+        </button>
+      )}
+
       <h3>Fog of war</h3>
       <label className="check">
         <input id="fog-enabled" type="checkbox" checked={fog.enabled} onChange={(e) => setFog({ ...fog, enabled: e.target.checked })} />

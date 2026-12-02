@@ -54,6 +54,8 @@ export interface Token {
   initBonus?: number;
   /** A player character. Absent on older tokens: then Party-blue tokens count as party. */
   party?: boolean;
+  /** Has appeared on the players screen at least once (split mode), so players know it by name. */
+  discovered?: boolean;
   /** Reveals fog from this token's point of view (split/remote mode). rangeFt null = unlimited. */
   vision?: { on: boolean; rangeFt: number | null };
   size: TokenSize;

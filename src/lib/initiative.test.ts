@@ -100,14 +100,19 @@ describe('initiative on the players screen', () => {
   const lurker = { ...tok('Lurker', '#d93a3a'), x: 5, y: 5 };
   const fogged = (s: Scenario): Scenario => ({ ...s, fog: { enabled: true, revealed: ['0,0'] } });
 
-  it('lists only visible creatures and hides numbers', () => {
+  it('leaves out hidden creatures, shows undiscovered ones as ??? and hides numbers', () => {
     let s = fogged(startCombat(base([hero, spy, lurker])));
     s = setValue(s, 'Spy', 19);
     s = nextTurn(s); // Hero's turn
     const p = toPlayerScene(s, { ruler: null, camera: null });
-    expect(p.initiative).toEqual({ round: 1, active: 'Hero', entries: [{ id: 'Hero', name: 'Hero', color: '#2f6fed', active: true }] });
+    expect(p.initiative).toEqual({
+      round: 1,
+      active: 'Hero',
+      entries: [{ id: 'Hero', name: 'Hero', color: '#2f6fed', active: true }, { name: '???', color: '#3a3f4b', active: false }],
+    });
     const json = JSON.stringify(p);
     expect(json).not.toContain('Spy');
+    expect(json).not.toContain('Lurker');
     expect(json).not.toContain('19');
   });
 
@@ -118,6 +123,26 @@ describe('initiative on the players screen', () => {
     expect(p.initiative!.entries.map((e) => [e.name, e.active])).toEqual([['Hero', false], ['???', true]]);
     expect(p.initiative!.active).toBeNull();
     expect(JSON.stringify(p)).not.toContain('Lurker');
+  });
+
+  it('always names party members, even under fog and never seen', () => {
+    const s = { ...startCombat(base([{ ...hero, x: 9, y: 9 }, lurker])), fog: { enabled: true, revealed: [] } };
+    expect(toPlayerScene(s, { ruler: null, camera: null }).initiative!.entries.map((e) => e.name)).toEqual(['Hero', '???']);
+  });
+
+  it('keeps discovered creatures by name when they go out of sight', () => {
+    const known = { ...lurker, discovered: true, playerName: 'Shadowy figure', conditions: [{ id: 'poisoned' }], secretConditions: true };
+    let s = fogged(startCombat(base([hero, known])));
+    s = nextTurn(nextTurn(s)); // Lurker's turn, still under fog
+    const p = toPlayerScene(s, { ruler: null, camera: null });
+    expect(p.initiative!.entries.map((e) => [e.name, e.active])).toEqual([['Hero', false], ['Shadowy figure', true]]);
+    expect(p.initiative!.active).toBeNull(); // not on the map, so no ring
+    expect(p.tokens.map((t) => t.id)).toEqual(['Hero']); // and still not drawn
+    // Test ids equal names, so check the real name isn't shown (real tokens have random ids).
+    expect(p.initiative!.entries.some((e) => e.name === 'Lurker')).toBe(false);
+    // A discovered creature the DM hides again leaves the strip.
+    const hidden = { ...s, tokens: s.tokens.map((t) => (t.id === 'Lurker' ? { ...t, hidden: true } : t)) };
+    expect(toPlayerScene(hidden, { ruler: null, camera: null }).initiative!.entries.map((e) => e.name)).toEqual(['Hero']);
   });
 
   it('sends no strip without a combat', () => {

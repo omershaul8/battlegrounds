@@ -70,7 +70,16 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   // The conditions popup follows what the DM is pointing at, or else the selected token.
   const [dmHover, setDmHover] = useState<string | null>(null);
   const focus = dmHover ?? (selection?.kind === 'token' ? selection.id : null);
-  const { connected, unsupported } = usePlayersBroadcast(split, scenario, ruler, followDm ? dmCamera : pinned, visible, focus);
+  const { connected, unsupported, scene: playerScene } = usePlayersBroadcast(split, scenario, ruler, followDm ? dmCamera : pinned, visible, focus);
+
+  // Remember every creature that has appeared on a connected players screen, so the turn strip keeps its name
+  // later. Nothing counts while no players screen is open (e.g. while the DM prepares the map).
+  useEffect(() => {
+    if (!split || connected === 0) return;
+    const shown = new Set(playerScene.tokens.map((t) => t.id));
+    if (!scenario.tokens.some((t) => shown.has(t.id) && !t.discovered)) return;
+    store.update((s) => ({ ...s, tokens: s.tokens.map((t) => (shown.has(t.id) && !t.discovered ? { ...t, discovered: true } : t)) }));
+  }, [split, connected, playerScene, scenario.tokens, store]);
 
   // The fog tool only exists when someone else is watching.
   useEffect(() => {

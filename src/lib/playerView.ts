@@ -1,6 +1,7 @@
 import { DEFAULT_PLAYERS, type Camera, type FogState, type GridConfig, type RulerRule, type Ruler, type Scenario, type Template, type Token } from '../types';
 import { NO_FOG, tokenUnderFog } from './fog';
 import { effectiveFog } from './vision';
+import { isParty } from './initiative';
 
 /** Everything the players screen needs to draw, with DM-only information removed. */
 export interface PlayerScene {
@@ -64,18 +65,21 @@ export function toPlayerScene(
   };
   const tokens = s.tokens.filter(shown).map((t) => publicToken(t, players.shareTrails));
   const focus = ui.focus ? tokens.find((t) => t.id === ui.focus && t.conditions?.length) : undefined;
-  // Turn order: only creatures players can see; an unseen creature acting shows as "???".
+  // Turn order: creatures hidden by the DM are left out. Creatures players have seen at some point
+  // (on screen now, or discovered earlier) show by name; ones never seen show as "???".
   let initiative: PlayerInitiative | undefined;
   if (s.combat) {
     const seen = new Map(tokens.map((t) => [t.id, t]));
-    const live = new Set(s.tokens.map((t) => t.id));
+    const byId = new Map(s.tokens.map((t) => [t.id, t]));
     const entries: PlayerInitiative['entries'] = [];
     for (const e of s.combat.order) {
-      if (!live.has(e.tokenId)) continue;
+      const src = byId.get(e.tokenId);
+      if (!src || src.hidden) continue;
       const active = e.tokenId === s.combat.turn;
-      const t = seen.get(e.tokenId);
+      // Players always know their own party.
+      const t = seen.get(e.tokenId) ?? (src.discovered || isParty(src) ? publicToken(src, false) : undefined);
       if (t) entries.push({ id: t.id, name: t.name, color: t.color, ...(t.icon ? { icon: t.icon } : {}), active });
-      else if (active) entries.push({ name: '???', color: '#3a3f4b', active: true });
+      else entries.push({ name: '???', color: '#3a3f4b', active });
     }
     initiative = { round: s.combat.round, active: s.combat.turn && seen.has(s.combat.turn) ? s.combat.turn : null, entries };
   }
