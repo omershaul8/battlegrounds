@@ -11,7 +11,10 @@ function appVersion(): string {
   try {
     const git = (cmd: string) => execSync(`git ${cmd}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
     const commits = Number(git('rev-list --count HEAD'));
-    const dirty = git('status --porcelain') !== '';
+    // Vite writes a temporary "vite.config.ts.timestamp-…" file while it loads this config; that isn't a change.
+    const dirty = git('status --porcelain')
+      .split('\n')
+      .some((line) => line.trim() !== '' && !line.includes('vite.config.ts.timestamp-'));
     return `1.${commits + (dirty ? 1 : 0)}`;
   } catch {
     return '1.0';
