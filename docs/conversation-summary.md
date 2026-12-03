@@ -151,9 +151,12 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-03)
-- Not pushed yet (waiting for "push"): site version (v1.29–1.30), area effects (v1.31), token speed + movement range
-  (v1.32). All on the artifact.
-- Pushed and deployed before that: elevation.
+- Branch `claude/map-grid-alignment` and `main` are in sync and deployed to GitHub Pages; nothing unpushed.
+- Latest: site version (v1.29–1.30), area effects (v1.31), token speed + movement range (v1.32).
+- **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
+  (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
+  add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #1 height measurements bug
+  (waiting for the user's details), #2 remote players mode.
 
 ## Backlog / ideas raised
 - Remote players (phase 2): PeerJS room code, players move their own tokens (DM authoritative), local cameras.
