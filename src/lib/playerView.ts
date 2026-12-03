@@ -2,6 +2,7 @@ import { DEFAULT_PLAYERS, type Camera, type FogState, type GridConfig, type Rule
 import { NO_FOG, tokenUnderFog } from './fog';
 import { effectiveFog } from './vision';
 import { isParty } from './initiative';
+import type { MovementReach } from './renderScene';
 
 /** Everything the players screen needs to draw, with DM-only information removed. */
 export interface PlayerScene {
@@ -22,6 +23,7 @@ export interface PlayerScene {
   elevation?: Record<string, number>;
   climbCost?: boolean;
   elevationMode?: 'absolute' | 'relative';
+  reach?: MovementReach;
 }
 
 export interface PlayerInitiative {
@@ -59,7 +61,7 @@ function publicToken(t: Token, shareTrails: boolean): Token {
  */
 export function toPlayerScene(
   s: Scenario,
-  ui: { ruler: Ruler | null; camera: Camera | null; visible?: Set<string> | null; focus?: string | null },
+  ui: { ruler: Ruler | null; camera: Camera | null; visible?: Set<string> | null; focus?: string | null; reach?: MovementReach | null },
 ): PlayerScene {
   const players = { ...DEFAULT_PLAYERS, ...s.players };
   const fog = effectiveFog(s.fog ?? NO_FOG, ui.visible ?? null);
@@ -108,6 +110,11 @@ export function toPlayerScene(
     const { cover: _cover, ...rest } = ruler;
     ruler = rest;
   }
+  // Movement range of the creature whose turn it is: only when players can see it, and only over seen squares.
+  let reach: MovementReach | undefined;
+  if (ui.reach && players.showReach !== false && tokens.some((t) => t.id === ui.reach!.tokenId)) {
+    reach = fog.enabled ? { ...ui.reach, cells: ui.reach.cells.filter((k) => revealed.has(k)) } : ui.reach;
+  }
   return {
     grid: s.grid,
     tokens,
@@ -123,5 +130,6 @@ export function toPlayerScene(
     ...(elevation ? { elevation } : {}),
     ...(s.climbCost === false ? { climbCost: false } : {}),
     ...(s.elevationMode ? { elevationMode: s.elevationMode } : {}),
+    ...(reach ? { reach } : {}),
   };
 }

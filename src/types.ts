@@ -75,6 +75,8 @@ export interface Token {
   elevation?: number;
   /** Has a climb speed (or the DM waives climbing): climbing costs no extra movement. */
   climbSpeed?: boolean;
+  /** Walking (or flying) speed in feet per turn. Set = its movement range is shown on its turn. */
+  speed?: number;
   size: TokenSize;
   /** Top-left square of the footprint. */
   x: number;
@@ -216,6 +218,8 @@ export interface PlayersSettings {
   shareTrails: boolean;
   /** Show painted elevation on the players screen. Absent = true. */
   showElevation?: boolean;
+  /** Show the active creature's movement range on the players screen. Absent = true. */
+  showReach?: boolean;
 }
 
 export const DEFAULT_PLAYERS: PlayersSettings = { followDm: true, shareRuler: true, shareTrails: true };

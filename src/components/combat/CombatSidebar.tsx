@@ -12,6 +12,7 @@ import IconPicker, { TokenGlyph } from './IconPicker';
 import ConditionEditor from './ConditionEditor';
 import { describe as describeCondition } from '../../lib/conditions';
 import { areasAt, effectsSummary } from '../../lib/areaEffects';
+import { effectiveSpeed } from '../../lib/reach';
 import AreaEffectsEditor from './AreaEffectsEditor';
 
 export const PALETTE = [
@@ -252,6 +253,24 @@ export default function CombatSidebar(p: Props) {
                 : 'On the ground. Raise it for flying creatures; changes count as movement.'}
             </p>
           </div>
+          <label>Speed (ft per turn)
+            <input id="token-speed" type="number" min={0} step={5} placeholder="not set" value={token.speed ?? ''}
+              onChange={(e) => {
+                const n = parseFloat(e.target.value);
+                changeToken({ speed: Number.isFinite(n) && n > 0 ? n : undefined });
+              }} />
+          </label>
+          {token.speed ? (
+            <p className="hint" id="token-speed-info">
+              {(() => {
+                const v = effectiveSpeed(token, scenario.templates)!;
+                return v !== token.speed ? `Speed now ${v} ft (an area slows it). ` : '';
+              })()}
+              On its turn in combat the map shows where it can still move.
+            </p>
+          ) : (
+            <p className="hint">Set a speed to show its movement range on its turn.</p>
+          )}
           <label className="check">
             <input id="token-climb" type="checkbox" checked={!!token.climbSpeed} onChange={(e) => changeToken({ climbSpeed: e.target.checked || undefined })} />
             Climb speed (ignore climbing cost)

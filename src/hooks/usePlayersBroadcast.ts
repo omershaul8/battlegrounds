@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Camera, Ruler, Scenario } from '../types';
 import { toPlayerScene } from '../lib/playerView';
+import type { MovementReach } from '../lib/renderScene';
 import { uid } from '../lib/scenario';
 import { createLocalChannel } from '../sync/localChannel';
 import { HEARTBEAT_MS, TIMEOUT_MS, type Transport } from '../sync/transport';
@@ -26,16 +27,17 @@ export function usePlayersBroadcast(
   camera: Camera | null,
   visible: Set<string> | null = null,
   focus: string | null = null,
+  reach: MovementReach | null = null,
 ) {
   const transport = useRef<Transport | null>(null);
   const seen = useRef(new Map<string, number>());
   const [connected, setConnected] = useState(0);
   const [unsupported, setUnsupported] = useState(false);
-  const latest = useRef({ scenario, ruler, camera, visible, focus });
-  latest.current = { scenario, ruler, camera, visible, focus };
+  const latest = useRef({ scenario, ruler, camera, visible, focus, reach });
+  latest.current = { scenario, ruler, camera, visible, focus, reach };
 
   const mapId = mapIdFor(scenario.map.blob);
-  const scene = useMemo(() => toPlayerScene(scenario, { ruler, camera, visible, focus }), [scenario, ruler, camera, visible, focus]);
+  const scene = useMemo(() => toPlayerScene(scenario, { ruler, camera, visible, focus, reach }), [scenario, ruler, camera, visible, focus, reach]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -46,10 +48,10 @@ export function usePlayersBroadcast(
     }
     transport.current = t;
     const sendAll = () => {
-      const { scenario: s, ruler: r, camera: c, visible: v, focus: f } = latest.current;
+      const { scenario: s, ruler: r, camera: c, visible: v, focus: f, reach: m } = latest.current;
       const id = mapIdFor(s.map.blob);
       t.send({ type: 'map', mapId: id, blob: s.map.blob });
-      t.send({ type: 'scene', mapId: id, scene: toPlayerScene(s, { ruler: r, camera: c, visible: v, focus: f }) });
+      t.send({ type: 'scene', mapId: id, scene: toPlayerScene(s, { ruler: r, camera: c, visible: v, focus: f, reach: m }) });
     };
     const recount = () => {
       const now = Date.now();

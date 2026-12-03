@@ -23,6 +23,8 @@ import DiceTray from '../components/combat/DiceTray';
 import type { ScenarioStore } from '../hooks/useScenario';
 import { DEFAULT_PLAYERS, type Camera, type Scenario, type Template } from '../types';
 import { areasAt, difficultCells } from '../lib/areaEffects';
+import { effectiveSpeed, movedFt, reachableCells, reachFootprint } from '../lib/reach';
+import type { MovementReach } from '../lib/renderScene';
 import { blobToDataUrl, exportScenario } from '../lib/scenarioIO';
 
 interface Props {
@@ -115,10 +117,22 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     });
   }, [visible, store]);
 
+  // Movement range of the creature whose turn it is, when it has a speed: what it can still reach this turn.
+  const reach = useMemo<MovementReach | null>(() => {
+    const id = scenario.combat?.turn;
+    const t = id ? scenario.tokens.find((x) => x.id === id) : undefined;
+    const speed = t ? effectiveSpeed(t, scenario.templates) : null;
+    if (!t || speed === null) return null;
+    const moved = movedFt(scenario, t);
+    const cells = reachableCells(scenario, t, speed - moved, bounds);
+    return { tokenId: t.id, cells: [...reachFootprint(cells, t.size)], movedFt: moved, speedFt: speed };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scenario.combat?.turn, scenario.tokens, scenario.templates, scenario.walls, scenario.elevation, scenario.rulerRule, scenario.diagonalLimit, scenario.climbCost, scenario.blockMovement, bounds]);
+
   // The conditions popup follows what the DM is pointing at, or else the selected token.
   const [dmHover, setDmHover] = useState<string | null>(null);
   const focus = dmHover ?? (selection?.kind === 'token' ? selection.id : null);
-  const { connected, unsupported, scene: playerScene } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus);
+  const { connected, unsupported, scene: playerScene } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach);
 
   // Remember every creature that has appeared on a connected players screen, so the turn strip keeps its name
   // later. Nothing counts while no players screen is open (e.g. while the DM prepares the map).
@@ -297,6 +311,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           elevBrush={elevBrush}
           onPickHeight={setElevHeight}
           showElevation={showElevation}
+          reach={reach}
           apiRef={api}
           showFog={split}
           fogMode={fogMode}

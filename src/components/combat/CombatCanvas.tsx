@@ -6,7 +6,7 @@ import { cellsInTemplate, handlePoint } from '../../lib/templates';
 import { moveToken, tokenZAt, uid } from '../../lib/scenario';
 import { groundAt, paintElevation } from '../../lib/elevation';
 import { difficultAt, difficultCells } from '../../lib/areaEffects';
-import { HANDLE_R, cameraForView, drawScene } from '../../lib/renderScene';
+import { HANDLE_R, cameraForView, drawScene, type MovementReach } from '../../lib/renderScene';
 import { drawTag } from '../../lib/draw';
 import { NO_FOG, brushCells, brushStroke, cellsInRect, paintFog } from '../../lib/fog';
 import { stepPath } from '../../lib/distance';
@@ -59,6 +59,8 @@ interface Props {
   /** Ctrl-click with the elevation tool picks up the height under the pointer. */
   onPickHeight: (ft: number) => void;
   showElevation: boolean;
+  /** Movement range of the creature whose turn it is. */
+  reach: MovementReach | null;
   /** Squares token vision sees right now, or null when vision is off. */
   visible: Set<string> | null;
   /** Reports the token under the pointer (for the players screen's conditions popup). */
@@ -117,7 +119,7 @@ function mapTemplate(s: Scenario, id: string, fn: (t: Template) => Template): Sc
 
 export default function CombatCanvas(props: Props) {
   const { image, store, scenario, tool, selection, onSelect, draft, onTemplateCreated, ruler, onRuler, apiRef, showFog, fogMode, fogBrush, onCamera, wallMode, visible, onHoverToken } = props;
-  const { wallHeight, measureMode, elevHeight, elevBrush, onPickHeight, showElevation } = props;
+  const { wallHeight, measureMode, elevHeight, elevBrush, onPickHeight, showElevation, reach } = props;
   const brushSize = tool === 'elevation' ? elevBrush : fogBrush;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { view, setView, size, fit, zoomBy } = useViewport(canvasRef, image);
@@ -196,7 +198,7 @@ export default function CombatCanvas(props: Props) {
   useEffect(() => {
     const canvas = canvasRef.current!;
     const fog = scenario.fog ? effectiveFog(scenario.fog, visible) : undefined;
-    drawScene(canvas, { ...scenario, fog, ruler, activeToken: scenario.combat?.turn ?? null, showElevation: showElevation || tool === 'elevation' }, {
+    drawScene(canvas, { ...scenario, fog, ruler, activeToken: scenario.combat?.turn ?? null, showElevation: showElevation || tool === 'elevation', reach }, {
       image,
       view,
       size,
@@ -288,7 +290,7 @@ export default function CombatCanvas(props: Props) {
       ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
       ctx.restore();
     }
-  }, [image, view, grid, size, scenario, selection, tplCells, newTpl, newTplCells, ruler, imgTick, hoverToken, showFog, fogRect, elevRect, brushAt, brushSize, fogMode, tool, visible, wallHover, chainStart, wallMode, elevHeight, showElevation]);
+  }, [image, view, grid, size, scenario, selection, tplCells, newTpl, newTplCells, ruler, imgTick, hoverToken, showFog, fogRect, elevRect, brushAt, brushSize, fogMode, tool, visible, wallHover, chainStart, wallMode, elevHeight, showElevation, reach]);
 
   // ---------- interaction ----------
   const local = (e: { clientX: number; clientY: number }): Point => {

@@ -52,6 +52,14 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   box listing each active effect with time left (one line at small zoom). Turn-start reminder banner with **Roll**
   (dice tray `request` prop) when a creature starts its turn in a damaging area; Roll damage in the card; token card
   "In: …". Players get effects but not `caster`; labels hidden while the area's origin is fogged.
+- **Speed and movement range**: token card "Speed (ft per turn)" (`Token.speed`). During combat the active creature
+  with a speed shows a green dashed range of every square it can still reach (speed − feet moved this turn), plus a
+  "moved / speed ft" tag. Dijkstra in `src/lib/reach.ts` (`reachableCells`, binary heap) uses the same costs as
+  dragging: diagonal rule + per-turn limit (and 5-10-5 parity), walls/doors (`stepRule`, low walls climbed or flown
+  over), ground heights + climbing cost, difficult terrain, map bounds; other creatures are not obstacles.
+  Speed-reduction notes of areas it stands in apply (`applySpeedNote`: "halved", "−10 ft", "0"). Players see it
+  (only over seen squares, only if the creature is visible; toggle "Show the movement range on each turn",
+  `PlayersSettings.showReach`).
 - **Conditions**: 15 standard 5e + exhaustion levels 1–6 + extras (Concentrating, Bloodied, Dead, Hidden, Blessed,
   Hasted, Burning) + custom; icon badges on the rim, popup with names on hover/select; optional **rounds**
   duration ("Poisoned · 2 rds") that counts down at the start of that creature's turns.
@@ -125,7 +133,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - `.github/workflows/pages.yml` – test, build, deploy on push to `main`.
 
 ## Testing approach
-- `npm test` (Vitest, ~105 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
+- `npm test` (Vitest, ~114 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
   (preinstalled Chromium; `NODE_PATH=$(npm root -g)`), driving `npx vite --port 5173`; two pages in one browser
   context test split screen (a test BroadcastChannel listener captures `scene` messages). Scratchpad scripts may
   be gone in a new session; recreate as needed. The test map was a generated 1000×700 PNG with a 70 px grid at
@@ -143,8 +151,8 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-03)
-- Area effects (damage, movement limits, durations by caster's turn start/end) committed locally as v1.31 and on the
-  artifact; together with the site version (v1.29–1.30) **not pushed yet** (waiting for "push").
+- Not pushed yet (waiting for "push"): site version (v1.29–1.30), area effects (v1.31), token speed + movement range
+  (v1.32). All on the artifact.
 - Pushed and deployed before that: elevation.
 
 ## Backlog / ideas raised
@@ -152,4 +160,5 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Smooth (non-stepped) vision circle edge; lighting/darkness; HP was declined for now.
 - Elevation follow-ups not built: spell areas in 3D, terrain itself blocking sight (use walls on cliff edges),
   difficult terrain, falling automation, creatures as cover obstacles.
+- Movement range follow-ups: Dash (double), other creatures as obstacles, separate fly/climb/swim speeds.
 - Artifact: optional `downloads` capability for Save file.

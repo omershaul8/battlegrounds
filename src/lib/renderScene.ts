@@ -32,6 +32,16 @@ export interface SceneData {
   climbCost?: boolean;
   /** Token height badges: absolute height, or height above the ground under them. Absent = absolute. */
   elevationMode?: 'absolute' | 'relative';
+  /** Movement range of the creature whose turn it is: squares it can still reach and feet it has left. */
+  reach?: MovementReach | null;
+}
+
+export interface MovementReach {
+  tokenId: string;
+  /** Squares ("x,y") its footprint can cover by moving. */
+  cells: string[];
+  movedFt: number;
+  speedFt: number;
 }
 
 export type SceneSelection = { kind: 'token'; id: string } | { kind: 'template'; id: string } | null;
@@ -487,6 +497,37 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
   }
   if (opt.draft) drawTemplate(opt.draft, opt.draftCells ?? [], true);
 
+  // Movement range of the creature whose turn it is: a green wash with an outline, under trails and tokens.
+  if (scene.reach?.cells.length) {
+    const set = new Set(scene.reach.cells);
+    const fill = new Path2D();
+    const edge = new Path2D();
+    for (const k of set) {
+      const [x, y] = k.split(',').map(Number);
+      const p = toScreen({ x, y });
+      fill.rect(p.x, p.y, cs, cs);
+      const side = (nx: number, ny: number, a: Point, b: Point) => {
+        if (set.has(`${x + nx},${y + ny}`)) return;
+        const pa = toScreen(a);
+        const pb = toScreen(b);
+        edge.moveTo(pa.x, pa.y);
+        edge.lineTo(pb.x, pb.y);
+      };
+      side(1, 0, { x: x + 1, y }, { x: x + 1, y: y + 1 });
+      side(-1, 0, { x, y }, { x, y: y + 1 });
+      side(0, 1, { x, y: y + 1 }, { x: x + 1, y: y + 1 });
+      side(0, -1, { x, y }, { x: x + 1, y });
+    }
+    ctx.save();
+    ctx.fillStyle = 'rgba(74, 222, 128, 0.16)';
+    ctx.fill(fill);
+    ctx.strokeStyle = 'rgba(74, 222, 128, 0.9)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.stroke(edge);
+    ctx.restore();
+  }
+
   // Movement trails.
   for (const t of scene.tokens) {
     if (t.trail.length < 2) continue;
@@ -624,8 +665,12 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
       }
     }
     if (cs >= 18) tags.push([t.name, c.x, c.y + r + 12]);
-    if (t.trail.length > 1) {
-      tags.push([`${pathDistanceFt(t.trail, scene.rulerRule, { climbing: scene.climbCost !== false, climbFree: t.climbSpeed })} ft`, c.x, c.y - r - (conds.length ? br + 12 : 12), '700 12px system-ui, sans-serif']);
+    const tagY = c.y - r - (conds.length ? br + 12 : 12);
+    if (scene.reach && scene.reach.tokenId === t.id) {
+      // Whose turn it is, with a speed: feet moved out of feet available.
+      tags.push([`${scene.reach.movedFt} / ${scene.reach.speedFt} ft`, c.x, tagY, '700 12px system-ui, sans-serif']);
+    } else if (t.trail.length > 1) {
+      tags.push([`${pathDistanceFt(t.trail, scene.rulerRule, { climbing: scene.climbCost !== false, climbFree: t.climbSpeed })} ft`, c.x, tagY, '700 12px system-ui, sans-serif']);
     }
   }
   for (const [text, x, y, font] of tags) drawTag(ctx, text, x, y, font);

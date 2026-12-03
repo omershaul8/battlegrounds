@@ -60,6 +60,10 @@ export default function PlayersPanel({ scenario, store, image, connected, unsupp
         <input id="players-elevation" type="checkbox" checked={players.showElevation !== false} onChange={(e) => setPlayers({ showElevation: e.target.checked })} />
         Show painted elevation
       </label>
+      <label className="check">
+        <input id="players-reach" type="checkbox" checked={players.showReach !== false} onChange={(e) => setPlayers({ showReach: e.target.checked })} />
+        Show the movement range on each turn
+      </label>
 
       <h3>Fog of war</h3>
       <label className="check">

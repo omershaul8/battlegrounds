@@ -120,3 +120,16 @@ describe('elevation on the players screen', () => {
     expect(toPlayerScene(scenario({ tokens: [a, hiddenB] }), { ruler, camera: null }).ruler).toBeNull();
   });
 });
+
+describe('movement range on the players screen', () => {
+  const t = newToken({ name: 'Hero', color: '#2f6fed', size: 1, x: 0, y: 0 });
+  const reach = { tokenId: t.id, cells: ['0,0', '1,0', '2,0'], movedFt: 5, speedFt: 30 };
+  it('is sent over seen squares only, and not for creatures players cannot see', () => {
+    expect(toPlayerScene(scenario({ tokens: [t] }), { ruler: null, camera: null, reach }).reach?.cells).toHaveLength(3);
+    const fogged = toPlayerScene(scenario({ tokens: [t], fog: { enabled: true, revealed: ['0,0', '1,0'] } }), { ruler: null, camera: null, reach });
+    expect(fogged.reach?.cells).toEqual(['0,0', '1,0']);
+    expect(toPlayerScene(scenario({ tokens: [{ ...t, hidden: true }] }), { ruler: null, camera: null, reach }).reach).toBeUndefined();
+    const off = scenario({ tokens: [t], players: { followDm: true, shareRuler: true, shareTrails: true, showReach: false } });
+    expect(toPlayerScene(off, { ruler: null, camera: null, reach }).reach).toBeUndefined();
+  });
+});
