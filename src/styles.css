@@ -242,3 +242,4 @@ a.button:hover { filter: brightness(1.1); }
 .elev-row input::-webkit-inner-spin-button, .elev-row input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .elev-row button { flex: 0 0 auto; min-width: 40px; }
 .seg.small button { padding: 4px 8px; font-size: 12px; }
+.version { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 6px; letter-spacing: 0; }

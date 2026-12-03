@@ -7,6 +7,7 @@ import { useViewport } from '../hooks/useViewport';
 import { createLocalChannel } from '../sync/localChannel';
 import { HEARTBEAT_MS, TIMEOUT_MS } from '../sync/transport';
 import { uid } from '../lib/scenario';
+import { APP_VERSION } from '../version';
 import TurnStrip from '../components/TurnStrip';
 
 type Status = 'waiting' | 'live' | 'lost' | 'unsupported';
@@ -171,7 +172,7 @@ export default function PlayersPage() {
       {ready && <PlayersCanvas image={image} scene={scene} />}
       {!ready && (
         <div className="players-wait" role="status">
-          <h1>Battlegrounds</h1>
+          <h1>Battlegrounds <span className="version">v{APP_VERSION}</span></h1>
           {status === 'unsupported' ? (
             <p>This browser can't link two windows. Try a current version of Chrome, Edge, Firefox or Safari.</p>
           ) : status === 'lost' ? (

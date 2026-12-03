@@ -6,6 +6,7 @@ import CombatPage from './pages/CombatPage';
 import { useScenario } from './hooks/useScenario';
 import { DEFAULT_GRID, type GridConfig } from './types';
 import { newScenario } from './lib/scenario';
+import { APP_VERSION } from './version';
 import { parseScenario } from './lib/scenarioIO';
 
 type Route = 'start' | 'setup' | 'combat';
@@ -93,7 +94,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="top">
-        <h1>Battlegrounds</h1>
+        <h1>Battlegrounds <span className="version" title="Site version">v{APP_VERSION}</span></h1>
         <nav className="tabs" aria-label="Pages">
           <button className={page === 'setup' ? 'on' : ''} disabled={!mode} aria-current={page === 'setup' ? 'page' : undefined} onClick={() => go('setup')}>
             1. Map &amp; grid

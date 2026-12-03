@@ -21,6 +21,9 @@ The user reviews changes on the artifact first and decides when GitHub is update
 
 ## Notes
 
+- The site version ("v1.N" next to the title) is the commit count, computed in `vite.config.ts`; every commit
+  advances it. Keep `fetch-depth: 0` in the Pages workflow so the count is right there.
+
 - The artifact viewer blocks downloads, `prompt()` and `confirm()`; use in-page UI. "Save file" only works on Pages; "Copy JSON" works in both.
 - Hash routes are plain names (`#start`, `#setup`, `#combat`, `#players`) so they survive in artifact links.
 - `#players` is a separate app (see `src/main.tsx`) that never reads the DM's IndexedDB; it only draws the

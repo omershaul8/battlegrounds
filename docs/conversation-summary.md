@@ -20,6 +20,9 @@ Update the **Current state** and **Backlog** sections when work lands.
 ## Product
 
 A browser tool (Vite + React 18 + TypeScript, no backend) for illustrating D&D 5e combat on uploaded maps.
+**Version** shown next to the title ("Battlegrounds v1.N", also on the players waiting screen): N = number of
+commits, worked out at build time in `vite.config.ts` (+1 when building uncommitted changes, so the artifact preview
+matches the commit it becomes); `src/version.ts`. The Pages workflow checks out full history (`fetch-depth: 0`).
 Hash routes: `#start` (mode chooser), `#setup` (map & grid), `#combat`, `#players` (players screen).
 
 ### Modes (start screen, changeable from the top-bar pill; stored in localStorage `battlegrounds:mode`)
@@ -129,10 +132,10 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Icons from game-icons.net (CC BY 3.0): keep the credit (sidebar + README).
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
-## Current state (2026-12-02)
-- Branch `claude/map-grid-alignment` and `main` are in sync and deployed to GitHub Pages; nothing unpushed.
-- Latest features: elevation (painting, token heights with absolute/above-ground toggle, 3D movement with climbing
-  cost, wall heights, token-to-token measure with straight line and cover, per-token climb speed).
+## Current state (2026-12-03)
+- Site version v1.29 (version number next to the title) committed locally and on the artifact; not pushed yet.
+- Before that, pushed and deployed: elevation (painting, token heights with absolute/above-ground toggle, 3D movement
+  with climbing cost, wall heights, token-to-token measure with straight line and cover, per-token climb speed).
 
 ## Backlog / ideas raised
 - Remote players (phase 2): PeerJS room code, players move their own tokens (DM authoritative), local cameras.
