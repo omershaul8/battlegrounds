@@ -111,7 +111,8 @@ export function toPlayerScene(
   return {
     grid: s.grid,
     tokens,
-    templates: s.templates.filter((t) => !t.hidden).map(({ hidden: _hidden, ...t }) => t),
+    // Who cast an area stays with the DM (it could name a hidden creature).
+    templates: s.templates.filter((t) => !t.hidden).map(({ hidden: _hidden, caster: _caster, ...t }) => t),
     rulerRule: s.rulerRule,
     diagonalLimit: s.diagonalLimit,
     fog,

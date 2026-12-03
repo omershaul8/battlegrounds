@@ -94,7 +94,7 @@ export function moveCostFt(dx: number, dy: number, dz: number, rule: RulerRule, 
  * Points may carry `z` (absolute height, ft): height changes count as 3D movement.
  * Climbing on foot costs extra (PHB: 1 extra foot per foot climbed): `climb` (ground height walked up or down)
  * and `over` (a low wall climbed, up and down) add that, unless `climbing` is false or `climbFree`
- * (the creature has a climb speed).
+ * (the creature has a climb speed). `difficult` steps (into difficult terrain) cost double.
  */
 export function pathDistanceFt(
   path: TrailPoint[],
@@ -109,6 +109,7 @@ export function pathDistanceFt(
     const to = path[i];
     const dz = Math.abs((to.z ?? 0) - (from.z ?? 0)) / 5;
     const steps = stepPath(from, to);
+    const before = ft;
     if (dz === 0 || steps.length <= 1) {
       // Height change (if any) happens on the single step, or on the spot.
       if (steps.length === 0) ft += moveCostFt(0, 0, dz, rule, state);
@@ -122,7 +123,10 @@ export function pathDistanceFt(
     } else {
       ft += moveCostFt(to.x - from.x, to.y - from.y, dz, rule, state);
     }
-    if (charge) ft += climbExtraFt(to.climb ?? 0, to.over ?? 0);
+    const climbFt = charge ? climbExtraFt(to.climb ?? 0, to.over ?? 0) : 0;
+    ft += climbFt;
+    // Difficult terrain: every foot costs 1 extra (and climbing in it 2 extra), so the step costs double.
+    if (to.difficult) ft += ft - before;
   }
   return ft;
 }

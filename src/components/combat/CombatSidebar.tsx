@@ -11,6 +11,8 @@ import { addCombatant, isParty } from '../../lib/initiative';
 import IconPicker, { TokenGlyph } from './IconPicker';
 import ConditionEditor from './ConditionEditor';
 import { describe as describeCondition } from '../../lib/conditions';
+import { areasAt, effectsSummary } from '../../lib/areaEffects';
+import AreaEffectsEditor from './AreaEffectsEditor';
 
 export const PALETTE = [
   { color: '#2f6fed', name: 'Party' },
@@ -43,6 +45,8 @@ interface Props {
   /** DM screen: draw the painted elevation. */
   showElevation: boolean;
   onShowElevation: (on: boolean) => void;
+  /** Roll a formula in the dice tray, labelled. */
+  onRoll: (formula: string, label: string) => void;
 }
 
 function readPortrait(file: File): Promise<string> {
@@ -116,6 +120,13 @@ export default function CombatSidebar(p: Props) {
   const areaSize = template?.sizeFt ?? draft.sizeFt;
   const areaColor = template?.color ?? draft.color;
   const setArea = (patch: Partial<TemplateDraft>) => (template ? changeTemplate(patch) : onDraft({ ...draft, ...patch }));
+  // Typing in the area's text fields: no undo step per key (trackEdit checkpoints on focus).
+  const editArea = (patch: Partial<TemplateDraft>, record = false) =>
+    template
+      ? (record ? store.change : store.update)((s) => ({ ...s, templates: s.templates.map((t) => (t.id === template.id ? { ...t, ...patch } : t)) }))
+      : onDraft({ ...draft, ...patch });
+  const areaEffects = template ?? draft;
+  const inAreas = token ? areasAt(scenario.templates, token) : [];
   const trackEdit = { onFocus: store.checkpoint, onBlur: store.settle };
   const moved = (t: Token) => pathDistanceFt(t.trail, rule, { climbing: scenario.climbCost !== false, climbFree: t.climbSpeed });
   const setElevation = (ft: number, record = true) =>
@@ -258,6 +269,7 @@ export default function CombatSidebar(p: Props) {
           {scenario.combat && !scenario.combat.order.some((e) => e.tokenId === token.id) && (
             <button onClick={() => store.change((s) => addCombatant(s, token.id))}>Add to initiative</button>
           )}
+          {inAreas.length > 0 && <p className="stat in-areas">In: {effectsSummary(inAreas)}</p>}
           <p className="stat">
             Moved this turn: <strong>{moved(token)} ft</strong>
             {scenario.diagonalLimit !== null && (
@@ -299,6 +311,7 @@ export default function CombatSidebar(p: Props) {
                 aria-label={`Area color ${c}`} onClick={() => setArea({ color: c })} />
             ))}
           </div>
+          <AreaEffectsEditor areaKey={template?.id ?? 'draft'} value={areaEffects} onChange={editArea} tokens={scenario.tokens} trackEdit={trackEdit} onRoll={p.onRoll} />
           {template ? (
             <>
               {p.split && (

@@ -41,7 +41,7 @@ export function newToken(p: { name: string; color: string; size: TokenSize; x: n
  * on that step. A blocked diagonal is tried as two straight steps, and otherwise the token stops at the
  * last square it could reach.
  * `zAt` gives the token's absolute height with its top-left on a square; trail points then record it so
- * climbing counts as movement.
+ * climbing counts as movement. `isDifficult` marks steps into difficult terrain (they cost double).
  */
 export function moveToken(
   t: Token,
@@ -50,6 +50,7 @@ export function moveToken(
   diagonalLimit: number | null = null,
   canStep?: (from: Cell, to: Cell) => boolean | number,
   zAt?: (c: Cell) => number,
+  isDifficult?: (c: Cell) => boolean,
 ): Token {
   if (x === t.x && y === t.y) return t;
   let trail: TrailPoint[] = t.trail.length ? [...t.trail] : [{ x: t.x, y: t.y }];
@@ -65,7 +66,15 @@ export function moveToken(
     else {
       const prevZ = trail[trail.length - 1]?.z;
       const climb = walking && z !== undefined && prevZ !== undefined ? Math.abs(z - prevZ) : 0;
-      trail.push({ x: c.x, y: c.y, ...(z !== undefined ? { z } : {}), ...(over > 0 ? { over } : {}), ...(climb > 0 ? { climb } : {}) });
+      const difficult = isDifficult?.(c) ?? false;
+      trail.push({
+        x: c.x,
+        y: c.y,
+        ...(z !== undefined ? { z } : {}),
+        ...(over > 0 ? { over } : {}),
+        ...(climb > 0 ? { climb } : {}),
+        ...(difficult ? { difficult: true } : {}),
+      });
     }
     at = c;
   };

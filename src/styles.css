@@ -243,3 +243,14 @@ a.button:hover { filter: brightness(1.1); }
 .elev-row button { flex: 0 0 auto; min-width: 40px; }
 .seg.small button { padding: 4px 8px; font-size: 12px; }
 .version { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 6px; letter-spacing: 0; }
+
+/* Area effects */
+.area-effects fieldset.effect { border: 1px solid var(--line-strong); border-radius: 6px; padding: 6px 8px 8px; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.area-effects legend { padding: 0 4px; }
+.area-effects .duration .row { align-items: center; }
+.area-effects .duration input { width: 80px; }
+.hint.error { color: var(--danger); }
+.stat.in-areas { color: var(--gold); }
+.turn-reminder { position: absolute; left: 12px; right: 12px; top: 112px; display: flex; align-items: center; gap: 8px; justify-content: space-between;
+  background: rgba(20, 22, 28, .94); border: 1px solid var(--gold); border-radius: 8px; padding: 6px 10px; font-size: 13px; z-index: 5; }
+.turn-reminder .mini { margin-left: 4px; }

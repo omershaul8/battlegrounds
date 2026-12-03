@@ -11,6 +11,7 @@ Update the **Current state** and **Backlog** sections when work lands.
   `url`), commit locally on `claude/map-grid-alignment`, and **do not push**. Push the branch and fast-forward
   `main` **only when the user says "push"**; `main` deploys GitHub Pages
   (https://omershaul8.github.io/battlegrounds/), then wait for the "Deploy to GitHub Pages" run to succeed.
+- Every commit message includes a line `Version 1.N` (N = commit count after that commit).
 - A Stop hook nags about unpushed commits; the user's instruction wins, so reply that commits are held.
 - For bigger features the user likes **plan mode first**, with choices offered as options (AskUserQuestion),
   sometimes with a visual mockup (e.g. the condition-display options). Small fixes: just do them.
@@ -42,6 +43,15 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - **Movement**: drag with snapping; trails with feet moved; 5/5/5 or 5/10/5 diagonals; **diagonal limit per turn**
   (default 1; extra diagonals become L-shaped detours); "New round: clear all trails".
 - **Measure** (R), **Areas** (A): circle/cone/line/cube, half-square origins, ≥½-covered squares, creatures inside.
+- **Area effects** (area card, `AreaEffectsEditor.tsx`; logic `src/lib/areaEffects.ts`): optional name; **damage**
+  (dice + one of 13 damage types) and **movement limit** (difficult terrain = steps into it cost double, automatic on
+  trails/ruler via `TrailPoint.difficult`; or a speed-reduction note), each with its own duration (Until removed /
+  rounds / minutes; 1 min = 10 rounds of 6 s, `DurationInput.tsx`). **Caster** + count down at **start (default) or
+  end** of the caster's turn (no caster: start/end of each round), ticked in `nextTurn` via `tickAreas`. Expired
+  effects drop; an area with no effects left is removed (Undo restores). Map: hatch for difficult terrain and a label
+  box listing each active effect with time left (one line at small zoom). Turn-start reminder banner with **Roll**
+  (dice tray `request` prop) when a creature starts its turn in a damaging area; Roll damage in the card; token card
+  "In: …". Players get effects but not `caster`; labels hidden while the area's origin is fogged.
 - **Conditions**: 15 standard 5e + exhaustion levels 1–6 + extras (Concentrating, Bloodied, Dead, Hidden, Blessed,
   Hasted, Burning) + custom; icon badges on the rim, popup with names on hover/select; optional **rounds**
   duration ("Poisoned · 2 rds") that counts down at the start of that creature's turns.
@@ -115,7 +125,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - `.github/workflows/pages.yml` – test, build, deploy on push to `main`.
 
 ## Testing approach
-- `npm test` (Vitest, ~97 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
+- `npm test` (Vitest, ~105 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
   (preinstalled Chromium; `NODE_PATH=$(npm root -g)`), driving `npx vite --port 5173`; two pages in one browser
   context test split screen (a test BroadcastChannel listener captures `scene` messages). Scratchpad scripts may
   be gone in a new session; recreate as needed. The test map was a generated 1000×700 PNG with a 70 px grid at
@@ -133,9 +143,9 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-03)
-- Site version v1.29 (version number next to the title) committed locally and on the artifact; not pushed yet.
-- Before that, pushed and deployed: elevation (painting, token heights with absolute/above-ground toggle, 3D movement
-  with climbing cost, wall heights, token-to-token measure with straight line and cover, per-token climb speed).
+- Area effects (damage, movement limits, durations by caster's turn start/end) committed locally as v1.31 and on the
+  artifact; together with the site version (v1.29–1.30) **not pushed yet** (waiting for "push").
+- Pushed and deployed before that: elevation.
 
 ## Backlog / ideas raised
 - Remote players (phase 2): PeerJS room code, players move their own tokens (DM authoritative), local cameras.

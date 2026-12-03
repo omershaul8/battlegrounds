@@ -64,9 +64,11 @@ interface Props {
   /** Name of the selected token, shown on rolls made while it is selected. */
   who?: string;
   onClose: () => void;
+  /** A roll asked for from elsewhere (e.g. an area's damage); rolled once per new id. */
+  request?: { id: number; formula: string; who: string } | null;
 }
 
-export default function DiceTray({ who, onClose }: Props) {
+export default function DiceTray({ who, onClose, request }: Props) {
   const [formula, setFormula] = useState('1d20');
   const [adv, setAdv] = useState<Advantage>('normal');
   const [error, setError] = useState('');
@@ -76,18 +78,25 @@ export default function DiceTray({ who, onClose }: Props) {
   useEffect(() => saveHistory(history), [history]);
   useEffect(() => input.current?.focus(), []);
 
-  const roll = (text: string, advantage: Advantage) => {
+  const roll = (text: string, advantage: Advantage, forWho = who) => {
     try {
       const parsed = parseDice(text);
       const { terms, applied } = applyAdvantage(parsed, advantage);
       const result = rollTerms(terms);
-      const entry: Entry = { id: Date.now() + Math.random(), who, result, advSkipped: advantage !== 'normal' && !applied };
+      const entry: Entry = { id: Date.now() + Math.random(), who: forWho, result, advSkipped: advantage !== 'normal' && !applied };
       setHistory((h) => [entry, ...h].slice(0, HISTORY_MAX));
       setError('');
     } catch (e) {
       setError(e instanceof DiceError ? e.message : 'That roll could not be read.');
     }
   };
+
+  useEffect(() => {
+    if (!request) return;
+    setFormula(request.formula);
+    roll(request.formula, 'normal', request.who);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request?.id]);
 
   const last = history[0];
 

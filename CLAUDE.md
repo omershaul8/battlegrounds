@@ -14,7 +14,8 @@ The user reviews changes on the artifact first and decides when GitHub is update
    (writes `dist/battlegrounds-artifact.html`).
 2. **Publish only the Claude artifact preview** at https://claude.ai/artifact/2i72cP9JD9Yn87ZHgq4nLk :
    publish that file with the Artifact tool, passing the URL above as `url` so the link stays the same.
-   Commit locally on the work branch, but **do not push**.
+   Commit locally on the work branch, but **do not push**. Every commit message includes a line
+   `Version 1.N`, where N = `git rev-list --count HEAD` + 1 (the version that commit shows on the site).
 3. **Only when the user says to update the repo:** push the work branch and fast-forward `main`.
    Pushing `main` deploys GitHub Pages: https://omershaul8.github.io/battlegrounds/
    (check the "Deploy to GitHub Pages" workflow run).

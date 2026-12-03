@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Camera, Cell, Point, Ruler, Scenario, Template, TemplateKind, Token, View, Wall } from '../../types';
+import type { Camera, Cell, Point, Ruler, Scenario, Template, Token, View, Wall } from '../../types';
 import { screenToImage, imageToScreen } from '../../lib/gridMath';
 import { cellAt, gridToImage, imageToGrid, snapAngle, snapHalf } from '../../lib/snap';
 import { cellsInTemplate, handlePoint } from '../../lib/templates';
 import { moveToken, tokenZAt, uid } from '../../lib/scenario';
 import { groundAt, paintElevation } from '../../lib/elevation';
+import { difficultAt, difficultCells } from '../../lib/areaEffects';
 import { HANDLE_R, cameraForView, drawScene } from '../../lib/renderScene';
 import { drawTag } from '../../lib/draw';
 import { NO_FOG, brushCells, brushStroke, cellsInRect, paintFog } from '../../lib/fog';
@@ -20,11 +21,8 @@ export type MeasureMode = 'squares' | 'tokens';
 export type FogMode = 'reveal' | 'cover';
 export type Selection = { kind: 'token'; id: string } | { kind: 'template'; id: string } | null;
 export type { Ruler } from '../../types';
-export interface TemplateDraft {
-  kind: TemplateKind;
-  sizeFt: number;
-  color: string;
-}
+/** Settings for the next area drawn: shape, size, colour and any effects. */
+export type TemplateDraft = Pick<Template, 'kind' | 'sizeFt' | 'color' | 'name' | 'caster' | 'tick' | 'damage' | 'movement'>;
 export interface CombatApi {
   fit: () => void;
   zoomBy: (f: number) => void;
@@ -151,6 +149,8 @@ export default function CombatCanvas(props: Props) {
     [scenario.templates],
   );
   const newTplCells = useMemo(() => (newTpl ? cellsInTemplate(newTpl) : []), [newTpl]);
+  // Squares of difficult terrain (from areas with that effect): moving into them costs double.
+  const difficult = useMemo(() => difficultCells(scenario.templates), [scenario.templates]);
 
   const toGrid = (p: Point) => imageToGrid(screenToImage(p, view), grid);
   const toScreen = (gp: Point) => imageToScreen(gridToImage(gp, grid), view);
@@ -444,9 +444,7 @@ export default function CombatCanvas(props: Props) {
     if (tool === 'template') {
       const tpl: Template = {
         id: uid(),
-        kind: draft.kind,
-        sizeFt: draft.sizeFt,
-        color: draft.color,
+        ...draft,
         origin: snapHalf(g),
         angle: draft.kind === 'cube' ? 45 : 0,
       };
@@ -523,7 +521,7 @@ export default function CombatCanvas(props: Props) {
           mapToken(s, d.id, (t) => {
             // Walls and closed doors stop the token unless the DM turned that off; low walls can be climbed or flown over.
             const rule = s.blockMovement !== false ? stepRule(s.walls, t, s.elevation) : undefined;
-            return moveToken(t, x, y, s.diagonalLimit, rule, s.elevation ? tokenZAt(s.elevation, t) : undefined);
+            return moveToken(t, x, y, s.diagonalLimit, rule, s.elevation ? tokenZAt(s.elevation, t) : undefined, difficultAt(difficult, t.size));
           }),
         );
         break;

@@ -3,6 +3,7 @@ import { imageToScreen } from './gridMath';
 import { gridToImage } from './snap';
 import { cubeSigns, handlePoint, templateDir } from './templates';
 import { gridDistanceFt, pathDistanceFt, stepPathLimited } from './distance';
+import { areaLines, areaShortLine, hasEffects } from './areaEffects';
 import { elevationRegions, heightEdges, tokenZ, type ElevationRegion, type HeightEdge } from './elevation';
 import { initials } from './scenario';
 import { getIcon } from './tokenIcons';
@@ -179,6 +180,37 @@ function drawHeightBadge(ctx: CanvasRenderingContext2D, z: number, flying: boole
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, x, y + 0.5);
+  ctx.restore();
+}
+
+/** A small multi-line box (area effects), kept inside the canvas. First line bold. */
+function drawLabelBox(ctx: CanvasRenderingContext2D, lines: string[], x: number, y: number, color: string, faded: boolean, size: { w: number; h: number }) {
+  ctx.save();
+  const lineH = 16;
+  const pad = 6;
+  const widths = lines.map((l, i) => {
+    ctx.font = `${i === 0 ? 700 : 600} 12px system-ui, sans-serif`;
+    return ctx.measureText(l).width;
+  });
+  const w = Math.max(...widths) + pad * 2;
+  const h = lines.length * lineH + pad * 2 - 2;
+  const bx = Math.min(Math.max(4, x), size.w - w - 4);
+  const by = Math.min(Math.max(4, y), size.h - h - 4);
+  if (faded) ctx.globalAlpha = 0.6;
+  ctx.fillStyle = 'rgba(12, 14, 20, 0.88)';
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, w, h, 6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  lines.forEach((l, i) => {
+    ctx.font = `${i === 0 ? 700 : 600} 12px system-ui, sans-serif`;
+    ctx.fillText(l, bx + pad, by + pad + i * lineH + lineH / 2 - 1);
+  });
   ctx.restore();
 }
 
@@ -378,6 +410,31 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
       const p = toScreen(c);
       ctx.fillRect(p.x, p.y, cs, cs);
     }
+    if (t.movement?.kind === 'difficult' && cells.length) {
+      // Difficult terrain: diagonal hatching over the covered squares.
+      ctx.save();
+      const clip = new Path2D();
+      for (const c of cells) {
+        const p = toScreen(c);
+        clip.rect(p.x, p.y, cs, cs);
+      }
+      ctx.clip(clip);
+      const xs = cells.map((c) => c.x);
+      const ys = cells.map((c) => c.y);
+      const a = toScreen({ x: Math.min(...xs), y: Math.min(...ys) });
+      const b = toScreen({ x: Math.max(...xs) + 1, y: Math.max(...ys) + 1 });
+      const gap = Math.max(6, cs / 4);
+      ctx.strokeStyle = t.color;
+      ctx.globalAlpha = hidden ? 0.3 : 0.65;
+      ctx.lineWidth = Math.max(1, cs / 30);
+      ctx.beginPath();
+      for (let k = a.x - (b.y - a.y); k < b.x; k += gap) {
+        ctx.moveTo(k, b.y);
+        ctx.lineTo(k + (b.y - a.y), a.y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.globalAlpha = hidden ? 0.7 : 0.95;
     ctx.strokeStyle = t.color;
     ctx.lineWidth = selected ? 3 : 2;
@@ -572,6 +629,19 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
     }
   }
   for (const [text, x, y, font] of tags) drawTag(ctx, text, x, y, font);
+
+  // Area effects: a label on each area listing its active effects and their time left.
+  const labelled = [...scene.templates, ...(opt.draft ? [opt.draft] : [])];
+  // Players don't see labels of areas whose origin is still under fog.
+  const seen = opt.audience === 'players' && scene.fog?.enabled ? new Set(scene.fog.revealed) : null;
+  for (const t of labelled) {
+    if (!hasEffects(t) && !t.name?.trim()) continue;
+    if (seen && !seen.has(cellKey({ x: Math.floor(t.origin.x), y: Math.floor(t.origin.y) }))) continue;
+    const lines = cs >= 22 ? areaLines(t) : [areaShortLine(t)];
+    if (!lines.length) continue;
+    const o = toScreen(t.origin);
+    drawLabelBox(ctx, lines, o.x + 10, o.y + 10, t.color, markHidden && !!t.hidden, opt.size);
+  }
 
   // Ruler.
   const ruler = scene.ruler;

@@ -1,6 +1,7 @@
 import type { Combat, CombatEntry, Scenario, Token } from '../types';
 import { cryptoDie, formatDice, parseDice, rollTerms } from './dice';
 import { resetTrail } from './scenario';
+import { tickAreas } from './areaEffects';
 
 export const PARTY_COLOR = '#2f6fed';
 
@@ -133,11 +134,17 @@ export function nextTurn(s: Scenario, skip?: SkipTurn): Scenario {
     const t = byId.get(order[j % n].tokenId)!;
     if (skip?.(t)) continue;
     const wrapped = !!s.combat.turn && j >= n;
+    // Area durations: the current creature's turn ends, the round may end and a new one start,
+    // then the next creature's turn starts.
+    let out = s;
+    if (s.combat.turn) out = tickAreas(out, s.combat.turn, 'end');
+    if (wrapped) out = tickAreas(tickAreas(out, null, 'end'), null, 'start');
+    out = tickAreas(out, t.id, 'start');
     // A new round starts everyone's movement afresh (like the New round button); the creature
     // whose turn it is also gets its turn start (trail reset and timed conditions).
     return {
-      ...s,
-      tokens: s.tokens.map((x) => (x.id === t.id ? beginTurn(x) : wrapped ? resetTrail(x) : x)),
+      ...out,
+      tokens: out.tokens.map((x) => (x.id === t.id ? beginTurn(x) : wrapped ? resetTrail(x) : x)),
       combat: { ...s.combat, order, turn: t.id, round: wrapped ? s.combat.round + 1 : s.combat.round },
     };
   }

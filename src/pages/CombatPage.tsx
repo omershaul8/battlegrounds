@@ -21,7 +21,8 @@ import CombatSidebar, { AREA_COLORS } from '../components/combat/CombatSidebar';
 import ToolBar from '../components/combat/ToolBar';
 import DiceTray from '../components/combat/DiceTray';
 import type { ScenarioStore } from '../hooks/useScenario';
-import { DEFAULT_PLAYERS, type Camera, type Scenario } from '../types';
+import { DEFAULT_PLAYERS, type Camera, type Scenario, type Template } from '../types';
+import { areasAt, difficultCells } from '../lib/areaEffects';
 import { blobToDataUrl, exportScenario } from '../lib/scenarioIO';
 
 interface Props {
@@ -46,6 +47,13 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   const [mapDataUrl, setMapDataUrl] = useState('');
   const [status, setStatus] = useState('');
   const [diceOpen, setDiceOpen] = useState(false);
+  const [diceRequest, setDiceRequest] = useState<{ id: number; formula: string; who: string } | null>(null);
+  const rollInTray = (formula: string, who: string) => {
+    setDiceOpen(true);
+    setDiceRequest({ id: Date.now() + Math.random(), formula, who });
+  };
+  /** Damaging areas the creature whose turn just started stands in. */
+  const [reminder, setReminder] = useState<{ tokenId: string; name: string; areas: Template[] } | null>(null);
   const api = useRef<CombatApi | null>(null);
   const [fogMode, setFogMode] = useState<FogMode>('reveal');
   const [fogBrush, setFogBrush] = useState<number>(3);
@@ -76,17 +84,18 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
       const cover = ruler.to && scenario.walls?.length ? COVER_LABEL[coverFromWalls(a, b, scenario.walls, elev)] : undefined;
       return { ...ruler, label, ...(cover ? { cover } : {}) };
     }
-    if (!elev) return ruler;
-    // Walking the route on foot: ground height changes are climbed.
+    const difficult = difficultCells(scenario.templates);
+    if (!elev && !difficult.size) return ruler;
+    // Walking the route on foot: ground height changes are climbed; difficult terrain costs double.
     const route = [ruler.a, ...stepPathLimited(ruler.a, ruler.b, scenario.diagonalLimit)].map((c, i, all) => {
       const z = groundAt(elev, c);
       const climb = i > 0 ? Math.abs(z - groundAt(elev, all[i - 1])) : 0;
-      return { ...c, z, ...(climb ? { climb } : {}) };
+      return { ...c, z, ...(climb ? { climb } : {}), ...(i > 0 && difficult.has(`${c.x},${c.y}`) ? { difficult: true } : {}) };
     });
     const ft = pathDistanceFt(route, scenario.rulerRule, { climbing: scenario.climbCost !== false });
-    const diff = heightDiffLabel(groundAt(elev, ruler.a), groundAt(elev, ruler.b));
+    const diff = elev ? heightDiffLabel(groundAt(elev, ruler.a), groundAt(elev, ruler.b)) : '';
     return { ...ruler, label: diff ? `${ft} ft (${diff})` : `${ft} ft` };
-  }, [ruler, scenario.tokens, scenario.elevation, scenario.walls, scenario.rulerRule, scenario.diagonalLimit, scenario.climbCost]);
+  }, [ruler, scenario.tokens, scenario.elevation, scenario.walls, scenario.rulerRule, scenario.diagonalLimit, scenario.climbCost, scenario.templates]);
 
   // Token vision: what the party sees right now, and everything it has seen so far.
   const fog = scenario.fog ?? NO_FOG;
@@ -139,10 +148,14 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     if (next === scenario) return;
     store.change(() => next);
     const id = next.combat?.turn;
+    setReminder(null);
     if (id) {
       const t = next.tokens.find((x) => x.id === id)!;
       setSelection({ kind: 'token', id });
       api.current?.showCells(t.x, t.y, t.size);
+      // Starting a turn inside a damaging area: remind the DM, with the roll one click away.
+      const hurting = dir > 0 ? areasAt(next.templates, t).filter((a) => a.damage) : [];
+      if (hurting.length) setReminder({ tokenId: t.id, name: t.name, areas: hurting });
     }
   };
   const activeName = scenario.combat?.turn ? scenario.tokens.find((t) => t.id === scenario.combat!.turn)?.name : undefined;
@@ -330,8 +343,24 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
             {[shownRuler.label, shownRuler.cover].filter(Boolean).join(' · ')}
           </p>
         )}
+        {reminder && (
+          <div className="turn-reminder" role="status" data-testid="area-reminder">
+            <span>
+              <strong>{reminder.name}</strong> starts its turn in{' '}
+              {reminder.areas.map((a, i) => (
+                <span key={a.id}>
+                  {i > 0 && ', '}
+                  {a.name?.trim() || `${a.sizeFt} ft ${a.kind}`}: {a.damage!.dice} {a.damage!.type}{' '}
+                  <button className="mini" onClick={() => rollInTray(a.damage!.dice, `${reminder.name} · ${a.name?.trim() || 'area'} (${a.damage!.type})`)}>Roll</button>
+                </span>
+              ))}
+            </span>
+            <button className="mini x" aria-label="Dismiss" onClick={() => setReminder(null)}>×</button>
+          </div>
+        )}
         {diceOpen && (
           <DiceTray
+            request={diceRequest}
             who={selection?.kind === 'token' ? scenario.tokens.find((t) => t.id === selection.id)?.name : undefined}
             onClose={() => setDiceOpen(false)}
           />
@@ -353,6 +382,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
         split={split}
         showElevation={showElevation}
         onShowElevation={setShowElevation}
+        onRoll={(formula, label) => rollInTray(formula, label)}
         initiativePanel={
           <InitiativePanel
             scenario={scenario}

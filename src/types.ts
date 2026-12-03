@@ -36,6 +36,8 @@ export interface TrailPoint extends Cell {
   over?: number;
   /** Feet climbed up or down on foot (ground height change) on the step into this square. */
   climb?: number;
+  /** The step into this square entered difficult terrain (costs double). */
+  difficult?: boolean;
 }
 
 export type RulerRule = '5-5-5' | '5-10-5';
@@ -109,6 +111,35 @@ export interface Template {
   color: string;
   /** DM-only: not shown on the players screen. */
   hidden?: boolean;
+  /** Spell or effect name shown on the map, e.g. "Spike Growth". */
+  name?: string;
+  /** Token whose turn counts the effects' durations down. Absent = they count by round. */
+  caster?: string;
+  /** Durations count down at the start (default) or end of the caster's turn (or of the round, without a caster). */
+  tick?: 'start' | 'end';
+  damage?: AreaDamage;
+  movement?: AreaMovement;
+}
+
+export const DAMAGE_TYPES = [
+  'acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder',
+] as const;
+export type DamageType = (typeof DAMAGE_TYPES)[number];
+
+/** Damage a creature takes from the area (rolled by the DM; there is no HP tracking). */
+export interface AreaDamage {
+  dice: string;
+  type: DamageType;
+  /** Rounds left; absent = until removed. */
+  rounds?: number;
+}
+
+/** Difficult terrain (every foot costs 1 extra) or a speed reduction note such as "−10 ft" or "halved". */
+export interface AreaMovement {
+  kind: 'difficult' | 'speed';
+  note?: string;
+  /** Rounds left; absent = until removed. */
+  rounds?: number;
 }
 
 export interface Scenario {
