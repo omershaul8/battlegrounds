@@ -107,6 +107,24 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   `distance.ts` (`moveCostFt`, `pathDistanceFt` options, `climbOverFt`), `scenario.ts` (`moveToken` zAt,
   `setTokenElevation`, `tokenZAt`); tests in `elevation.test.ts` and `players.test.ts`.
 
+### Lighting (`src/lib/lighting.ts`, `vision.ts` `visibility`)
+- **Ambient light** Bright (default) / Dim / Dark (`Scenario.ambientLight`), sidebar "Lighting" section, plus
+  "Show lighting on my screen" (DM tint: dim light, dark navy, magical darkness near-black with a purple edge).
+- **Light tool** (L): *Place light* with a preset picker grouped Equipment / Spells / Scenery (official ranges:
+  candle 5+5, torch 20+20, lamp 15+30, hooded lantern 30+30 or lowered dim 5, bullseye lantern 60 ft cone + 60,
+  Light / Continual Flame 20+20, Produce Flame / Flame Blade 10+10, Dancing Lights / Faerie Fire dim 10, Moonbeam
+  dim 5, Daylight 60+60; scenery campfire 20+20, brazier 10+10, crystals dim 10 = DM's choice) or Custom; drag to
+  move, cones aimed by dragging (15° steps). *Paint* Bright / Dim / Dark / Magical darkness / Clear (brush, Shift
+  rectangle, Alt clears) into `Scenario.lightAreas`. Map lights `Scenario.lights` (MapLight: preset, bright, dim,
+  on, name, angle); selected-light card (`LightCard.tsx`): name, Lit toggle, preset/custom ranges, direction, Delete.
+- **Token card**: "Carries a light" (same catalog, `Token.light`) and Senses: darkvision, blindsight, Devil's Sight /
+  Truesight (`Token.senses.magicSight`).
+- `lightLevels`: painted else ambient, raised by lights (circle from the light / the token's edge, cone for bullseye,
+  walls block via `clearLine`), magical darkness never lit; null when no lighting is set up (= old behaviour).
+  `visibility`: clear = bright, dim within darkvision, anything within blindsight / magic sight; dim = dim without
+  darkvision or darkness within darkvision; unseen = darkness / magical darkness otherwise. Players get the result
+  only: fog from `visible`, `PlayerScene.dimCells` drawn with a light veil. Lights/areas/senses never sent.
+
 ### Split screen specifics
 - DM is the source of truth; the players window never reads IndexedDB and only draws the `PlayerScene` sent by
   `toPlayerScene` (`src/lib/playerView.ts`), which strips DM-only data.
@@ -137,7 +155,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - `.github/workflows/pages.yml` – test, build, deploy on push to `main`.
 
 ## Testing approach
-- `npm test` (Vitest, ~117 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
+- `npm test` (Vitest, ~129 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
   (preinstalled Chromium; `NODE_PATH=$(npm root -g)`), driving `npx vite --port 5173`; two pages in one browser
   context test split screen (a test BroadcastChannel listener captures `scene` messages). Scratchpad scripts may
   be gone in a new session; recreate as needed. The test map was a generated 1000×700 PNG with a 70 px grid at
@@ -155,15 +173,16 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-06)
-- v1.34 (flyers keep absolute height; task #1 "height measurements bug") committed locally and on the artifact,
-  **not pushed yet**. Everything up to v1.33 is pushed and deployed.
+- Not pushed yet (waiting for "push"): v1.34 (flyers keep absolute height, task #1) and v1.35 (lighting and darkness,
+  task #12). Both on the artifact. Everything up to v1.33 is pushed and deployed.
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
   add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #28 configuration tabs UI (added by the user).
 
 ## Backlog / ideas raised
 - Remote players (phase 2): PeerJS room code, players move their own tokens (DM authoritative), local cameras.
-- Smooth (non-stepped) vision circle edge; lighting/darkness; HP was declined for now.
+- Smooth (non-stepped) vision circle edge; HP was declined for now. Lighting follow-ups: light from areas/spells
+  cast as areas, colours of light, dim-light Perception reminders.
 - Elevation follow-ups not built: spell areas in 3D, terrain itself blocking sight (use walls on cliff edges),
   difficult terrain, falling automation, creatures as cover obstacles.
 - Movement range follow-ups: Dash (double), other creatures as obstacles, separate fly/climb/swim speeds.

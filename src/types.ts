@@ -40,6 +40,28 @@ export interface TrailPoint extends Cell {
   difficult?: boolean;
 }
 
+/** How lit a square is. `magic` = magical darkness (no light, no darkvision). */
+export type LightLevel = 'bright' | 'dim' | 'dark' | 'magic';
+
+/** A light source: bright light out to `bright` ft, then dim light for `dim` ft more. */
+export interface LightSpec {
+  /** Catalog id (see LIGHT_PRESETS), or "custom". */
+  preset: string;
+  bright: number;
+  dim: number;
+  /** Cone lights (bullseye lantern): direction in degrees, 0 = east, 90 = south. */
+  angle?: number;
+}
+
+/** A light placed on the map, at the centre of square (x, y). */
+export interface MapLight extends LightSpec {
+  id: string;
+  x: number;
+  y: number;
+  on: boolean;
+  name?: string;
+}
+
 export type RulerRule = '5-5-5' | '5-10-5';
 
 /** Footprint in squares: 1 = Tiny/Small/Medium, 2 = Large, 3 = Huge, 4 = Gargantuan. */
@@ -77,6 +99,10 @@ export interface Token {
   climbSpeed?: boolean;
   /** Walking (or flying) speed in feet per turn. Set = its movement range is shown on its turn. */
   speed?: number;
+  /** A light the creature carries (torch, lantern, Light spell…). */
+  light?: LightSpec;
+  /** Special senses, ranges in feet. magicSight = Devil's Sight / Truesight (sees in magical darkness). */
+  senses?: { darkvision?: number; blindsight?: number; magicSight?: number };
   size: TokenSize;
   /** Top-left square of the footprint. */
   x: number;
@@ -164,6 +190,12 @@ export interface Scenario {
    * walls, except for creatures with a climb speed. Absent = on.
    */
   climbCost?: boolean;
+  /** Light everywhere that isn't painted or lit. Absent = bright (daylight). */
+  ambientLight?: 'bright' | 'dim' | 'dark';
+  /** Painted light levels per square ("x,y"); they replace the ambient level there. */
+  lightAreas?: Record<string, LightLevel>;
+  /** Light sources placed on the map. */
+  lights?: MapLight[];
   /** How token heights are shown and typed: above the ground under them, or absolute. Absent = absolute. */
   elevationMode?: 'absolute' | 'relative';
   /** Walls and closed doors stop tokens being dragged through them (split/remote mode). Absent means on. */

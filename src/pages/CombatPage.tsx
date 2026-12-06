@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import CombatCanvas, { type CombatApi, type FogMode, type MeasureMode, type Ruler, type Selection, type TemplateDraft, type Tool, type WallMode } from '../components/combat/CombatCanvas';
+import CombatCanvas, { type CombatApi, type FogMode, type LightMode, type MeasureMode, type PaintLight, type Ruler, type Selection, type TemplateDraft, type Tool, type WallMode } from '../components/combat/CombatCanvas';
 import { groundAt, heightDiffLabel, straightLineFt, tokenDistanceFt, tokenGap, tokenZ } from '../lib/elevation';
 import { pathDistanceFt, stepPathLimited } from '../lib/distance';
 import { coverFromWalls, COVER_LABEL } from '../lib/cover';
 import { setTokenElevation } from '../lib/scenario';
 import { newToken } from '../lib/scenario';
-import { exploreFog, visibleCells } from '../lib/vision';
+import { exploreFog, visibility } from '../lib/vision';
+import { lightLevels } from '../lib/lighting';
 import { nextTurn, prevTurn, skipHidden } from '../lib/initiative';
 import InitiativePanel from '../components/combat/InitiativePanel';
 import PlayersPanel from '../components/combat/PlayersPanel';
@@ -68,6 +69,11 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   const [elevHeight, setElevHeight] = useState(10);
   const [elevBrush, setElevBrush] = useState<number>(1);
   const [showElevation, setShowElevation] = useState(true);
+  const [lightMode, setLightMode] = useState<LightMode>('place');
+  const [lightPreset, setLightPreset] = useState('torch');
+  const [paintLight, setPaintLight] = useState<PaintLight>('dark');
+  const [lightBrush, setLightBrush] = useState<number>(3);
+  const [showLighting, setShowLighting] = useState(true);
 
   // The ruler's text, worked out here because it needs heights and walls (which players never get).
   const shownRuler = useMemo<Ruler | null>(() => {
@@ -103,11 +109,18 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   const fog = scenario.fog ?? NO_FOG;
   const visionOn = split && fog.enabled && !!fog.vision;
   const bounds = useMemo(() => mapCellBounds(image.naturalWidth, image.naturalHeight, scenario.grid), [image, scenario.grid]);
-  const visible = useMemo(
-    () => (visionOn ? visibleCells(scenario, bounds) : null),
+  // Light: how lit each square is (null = daylight everywhere), and what the party can see in it.
+  const levels = useMemo(
+    () => lightLevels(scenario, bounds),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visionOn, scenario.tokens, scenario.walls, scenario.elevation, bounds],
+    [scenario.tokens, scenario.lights, scenario.walls, scenario.elevation, scenario.ambientLight, scenario.lightAreas, bounds],
   );
+  const vis = useMemo(
+    () => (visionOn ? visibility(scenario, bounds, levels) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visionOn, scenario.tokens, scenario.walls, scenario.elevation, levels, bounds],
+  );
+  const visible = vis?.visible ?? null;
   useEffect(() => {
     if (!visible) return;
     store.update((s) => {
@@ -132,7 +145,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   // The conditions popup follows what the DM is pointing at, or else the selected token.
   const [dmHover, setDmHover] = useState<string | null>(null);
   const focus = dmHover ?? (selection?.kind === 'token' ? selection.id : null);
-  const { connected, unsupported, scene: playerScene } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach);
+  const { connected, unsupported, scene: playerScene } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach, vis?.dim ?? null);
 
   // Remember every creature that has appeared on a connected players screen, so the turn strip keeps its name
   // later. Nothing counts while no players screen is open (e.g. while the DM prepares the map).
@@ -200,7 +213,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   // Drop the selection if its item disappears (undo, delete, import).
   useEffect(() => {
     if (!selection) return;
-    const list = selection.kind === 'token' ? scenario.tokens : scenario.templates;
+    const list: { id: string }[] = selection.kind === 'token' ? scenario.tokens : selection.kind === 'light' ? scenario.lights ?? [] : scenario.templates;
     if (!list.some((x) => x.id === selection.id)) setSelection(null);
   }, [scenario, selection]);
 
@@ -226,7 +239,9 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
         store.change((s) =>
           selection.kind === 'token'
             ? { ...s, tokens: s.tokens.filter((t) => t.id !== selection.id) }
-            : { ...s, templates: s.templates.filter((t) => t.id !== selection.id) },
+            : selection.kind === 'light'
+              ? { ...s, lights: (s.lights ?? []).filter((l) => l.id !== selection.id) }
+              : { ...s, templates: s.templates.filter((t) => t.id !== selection.id) },
         );
         setSelection(null);
       } else if (e.key === 'Escape') {
@@ -244,9 +259,11 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           : k === 'f' && split ? () => chooseTool('fog')
           : k === 'w' ? () => setTool('walls')
           : k === 'e' ? () => setTool('elevation')
+          : k === 'l' ? () => setTool('light')
           : k === 'n' && scenario.combat ? () => goTurn(1)
           : (k === '[' || k === ']') && tool === 'fog' ? () => setFogBrush((n) => stepBrush(n, k === ']' ? 1 : -1))
           : (k === '[' || k === ']') && tool === 'elevation' ? () => setElevBrush((n) => stepBrush(n, k === ']' ? 1 : -1))
+          : (k === '[' || k === ']') && tool === 'light' ? () => setLightBrush((n) => stepBrush(n, k === ']' ? 1 : -1))
           : (e.key === 'PageUp' || e.key === 'PageDown') && selection?.kind === 'token'
             ? () => {
                 const id = selection.id;
@@ -312,6 +329,11 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           onPickHeight={setElevHeight}
           showElevation={showElevation}
           reach={reach}
+          lightMode={lightMode}
+          lightPreset={lightPreset}
+          paintLight={paintLight}
+          lightBrush={lightBrush}
+          levels={showLighting || tool === 'light' ? levels : null}
           apiRef={api}
           showFog={split}
           fogMode={fogMode}
@@ -342,6 +364,14 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           onElevHeight={setElevHeight}
           elevBrush={elevBrush}
           onElevBrush={setElevBrush}
+          lightMode={lightMode}
+          onLightMode={setLightMode}
+          lightPreset={lightPreset}
+          onLightPreset={setLightPreset}
+          paintLight={paintLight}
+          onPaintLight={setPaintLight}
+          lightBrush={lightBrush}
+          onLightBrush={setLightBrush}
           turnLabel={turnLabel}
           onNextTurn={() => goTurn(1)}
           onUndo={store.undo}
@@ -398,6 +428,8 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
         showElevation={showElevation}
         onShowElevation={setShowElevation}
         onRoll={(formula, label) => rollInTray(formula, label)}
+        showLighting={showLighting}
+        onShowLighting={setShowLighting}
         initiativePanel={
           <InitiativePanel
             scenario={scenario}

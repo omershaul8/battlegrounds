@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Camera, Cell, Point, Ruler, Scenario, Template, Token, View, Wall } from '../../types';
+import type { Camera, Cell, LightLevel, MapLight, Point, Ruler, Scenario, Template, Token, View, Wall } from '../../types';
 import { screenToImage, imageToScreen } from '../../lib/gridMath';
 import { cellAt, gridToImage, imageToGrid, snapAngle, snapHalf } from '../../lib/snap';
 import { cellsInTemplate, handlePoint } from '../../lib/templates';
 import { keepAbsoluteHeight, moveToken, tokenZAt, uid } from '../../lib/scenario';
 import { groundAt, paintElevation } from '../../lib/elevation';
 import { difficultAt, difficultCells } from '../../lib/areaEffects';
+import { presetById, specFromPreset } from '../../lib/lighting';
 import { HANDLE_R, cameraForView, drawScene, type MovementReach } from '../../lib/renderScene';
 import { drawTag } from '../../lib/draw';
 import { NO_FOG, brushCells, brushStroke, cellsInRect, paintFog } from '../../lib/fog';
@@ -15,11 +16,13 @@ import { effectiveFog } from '../../lib/vision';
 import { useViewport } from '../../hooks/useViewport';
 import type { ScenarioStore } from '../../hooks/useScenario';
 
-export type Tool = 'select' | 'ruler' | 'template' | 'fog' | 'walls' | 'elevation';
+export type Tool = 'select' | 'ruler' | 'template' | 'fog' | 'walls' | 'elevation' | 'light';
 export type WallMode = 'wall' | 'door' | 'height' | 'erase';
 export type MeasureMode = 'squares' | 'tokens';
 export type FogMode = 'reveal' | 'cover';
-export type Selection = { kind: 'token'; id: string } | { kind: 'template'; id: string } | null;
+export type Selection = { kind: 'token'; id: string } | { kind: 'template'; id: string } | { kind: 'light'; id: string } | null;
+export type LightMode = 'place' | 'paint';
+export type PaintLight = LightLevel | 'clear';
 export type { Ruler } from '../../types';
 /** Settings for the next area drawn: shape, size, colour and any effects. */
 export type TemplateDraft = Pick<Template, 'kind' | 'sizeFt' | 'color' | 'name' | 'caster' | 'tick' | 'damage' | 'movement'>;
@@ -61,6 +64,13 @@ interface Props {
   showElevation: boolean;
   /** Movement range of the creature whose turn it is. */
   reach: MovementReach | null;
+  /** Light tool: place lights or paint light levels. */
+  lightMode: LightMode;
+  lightPreset: string;
+  paintLight: PaintLight;
+  lightBrush: number;
+  /** Light level of each square for the overlay; null = don't draw it. */
+  levels: Map<string, LightLevel> | null;
   /** Squares token vision sees right now, or null when vision is off. */
   visible: Set<string> | null;
   /** Reports the token under the pointer (for the players screen's conditions popup). */
@@ -78,13 +88,38 @@ type Drag =
   | { kind: 'ruler'; a: Cell; from?: string }
   | { kind: 'elevPaint'; last: Cell; ft: number }
   | { kind: 'elevRect'; a: Cell; ft: number }
+  | { kind: 'lightPaint'; last: Cell; level: PaintLight }
+  | { kind: 'lightRect'; a: Cell; level: PaintLight }
+  | { kind: 'lightMove'; id: string }
+  | { kind: 'lightAim'; id: string }
   | { kind: 'fogPaint'; last: Cell; reveal: boolean }
   | { kind: 'fogRect'; a: Cell; reveal: boolean };
 
 
 const ANGLE_STEP = 15;
 
+export const PAINT_LABEL: Record<PaintLight, string> = { bright: 'Bright', dim: 'Dim', dark: 'Dark', magic: 'Magical darkness', clear: 'Clear (ambient)' };
+
 /** Paint ground heights, keeping the same scenario object when nothing changes. */
+/** Paint light levels ('clear' goes back to the ambient level). Same scenario object when nothing changes. */
+function paintLightCells(s: Scenario, cells: Cell[], level: PaintLight): Scenario {
+  let out: Record<string, LightLevel> | undefined;
+  for (const c of cells) {
+    const k = `${c.x},${c.y}`;
+    const cur = (out ?? s.lightAreas)?.[k];
+    if ((level === 'clear' && cur === undefined) || cur === level) continue;
+    if (!out) out = { ...s.lightAreas };
+    if (level === 'clear') delete out[k];
+    else out[k] = level;
+  }
+  if (!out) return s;
+  return { ...s, lightAreas: Object.keys(out).length ? out : undefined };
+}
+
+function mapLight(s: Scenario, id: string, fn: (l: MapLight) => MapLight): Scenario {
+  return { ...s, lights: (s.lights ?? []).map((l) => (l.id === id ? fn(l) : l)) };
+}
+
 function paintElev(s: Scenario, cells: Cell[], ft: number): Scenario {
   const next = paintElevation(s.elevation, cells, ft);
   return next === s.elevation ? s : { ...s, elevation: next };
@@ -120,7 +155,9 @@ function mapTemplate(s: Scenario, id: string, fn: (t: Template) => Template): Sc
 export default function CombatCanvas(props: Props) {
   const { image, store, scenario, tool, selection, onSelect, draft, onTemplateCreated, ruler, onRuler, apiRef, showFog, fogMode, fogBrush, onCamera, wallMode, visible, onHoverToken } = props;
   const { wallHeight, measureMode, elevHeight, elevBrush, onPickHeight, showElevation, reach } = props;
-  const brushSize = tool === 'elevation' ? elevBrush : fogBrush;
+  const { lightMode, lightPreset, paintLight, lightBrush, levels } = props;
+  const lightPainting = tool === 'light' && lightMode === 'paint';
+  const brushSize = tool === 'elevation' ? elevBrush : lightPainting ? lightBrush : fogBrush;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { view, setView, size, fit, zoomBy } = useViewport(canvasRef, image);
   const grid = scenario.grid;
@@ -130,6 +167,7 @@ export default function CombatCanvas(props: Props) {
   useEffect(() => onHoverToken?.(hoverToken), [hoverToken, onHoverToken]);
   const [fogRect, setFogRect] = useState<{ a: Cell; b: Cell; reveal: boolean } | null>(null);
   const [elevRect, setElevRect] = useState<{ a: Cell; b: Cell; ft: number } | null>(null);
+  const [lightRect, setLightRect] = useState<{ a: Cell; b: Cell } | null>(null);
   /** Square under the pointer while the fog tool is active, for the brush outline. */
   const [brushAt, setBrushAt] = useState<Cell | null>(null);
   /** Walls tool: where the line being drawn continues from, and the corner under the pointer. */
@@ -198,7 +236,7 @@ export default function CombatCanvas(props: Props) {
   useEffect(() => {
     const canvas = canvasRef.current!;
     const fog = scenario.fog ? effectiveFog(scenario.fog, visible) : undefined;
-    drawScene(canvas, { ...scenario, fog, ruler, activeToken: scenario.combat?.turn ?? null, showElevation: showElevation || tool === 'elevation', reach }, {
+    drawScene(canvas, { ...scenario, fog, ruler, activeToken: scenario.combat?.turn ?? null, showElevation: showElevation || tool === 'elevation', reach, lightLevels: levels }, {
       image,
       view,
       size,
@@ -238,7 +276,7 @@ export default function CombatCanvas(props: Props) {
       }
       ctx.restore();
     }
-    if ((tool === 'fog' || tool === 'elevation') && brushAt && !fogRect && !elevRect) {
+    if ((tool === 'fog' || tool === 'elevation' || lightPainting) && brushAt && !fogRect && !elevRect && !lightRect) {
       // Outline of the squares the brush will paint.
       const ctx = canvas.getContext('2d')!;
       const cs = grid.cellSize * view.scale;
@@ -261,6 +299,21 @@ export default function CombatCanvas(props: Props) {
       ctx.stroke();
       ctx.restore();
       if (tool === 'elevation') drawTagAt(canvas, `${elevHeight} ft`, center.x, center.y - Math.max(r, cs / 2) - 12);
+      if (lightPainting) drawTagAt(canvas, PAINT_LABEL[paintLight], center.x, center.y - Math.max(r, cs / 2) - 12);
+    }
+    if (lightRect) {
+      const ctx = canvas.getContext('2d')!;
+      const a = toScreen({ x: Math.min(lightRect.a.x, lightRect.b.x), y: Math.min(lightRect.a.y, lightRect.b.y) });
+      const b = toScreen({ x: Math.max(lightRect.a.x, lightRect.b.x) + 1, y: Math.max(lightRect.a.y, lightRect.b.y) + 1 });
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 214, 102, 0.18)';
+      ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffd666';
+      ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      ctx.restore();
+      drawTagAt(canvas, PAINT_LABEL[paintLight], (a.x + b.x) / 2, a.y - 12);
     }
     if (elevRect) {
       const ctx = canvas.getContext('2d')!;
@@ -290,7 +343,7 @@ export default function CombatCanvas(props: Props) {
       ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
       ctx.restore();
     }
-  }, [image, view, grid, size, scenario, selection, tplCells, newTpl, newTplCells, ruler, imgTick, hoverToken, showFog, fogRect, elevRect, brushAt, brushSize, fogMode, tool, visible, wallHover, chainStart, wallMode, elevHeight, showElevation, reach]);
+  }, [image, view, grid, size, scenario, selection, tplCells, newTpl, newTplCells, ruler, imgTick, hoverToken, showFog, fogRect, elevRect, brushAt, brushSize, fogMode, tool, lightRect, paintLight, levels, visible, wallHover, chainStart, wallMode, elevHeight, showElevation, reach]);
 
   // ---------- interaction ----------
   const local = (e: { clientX: number; clientY: number }): Point => {
@@ -411,6 +464,37 @@ export default function CombatCanvas(props: Props) {
       return;
     }
 
+    if (tool === 'light') {
+      const c = cellAt(g);
+      if (lightMode === 'paint') {
+        const level: PaintLight = e.altKey ? 'clear' : paintLight;
+        store.checkpoint();
+        if (e.shiftKey) {
+          drag.current = { kind: 'lightRect', a: c, level };
+          setLightRect({ a: c, b: c });
+        } else {
+          drag.current = { kind: 'lightPaint', last: c, level };
+          store.update((s) => paintLightCells(s, brushCells(c, lightBrush), level));
+        }
+        return;
+      }
+      // Place mode: grab a light that is there (drag to move it), or drop a new one of the chosen kind.
+      const there = (scenario.lights ?? []).find((l) => l.x === c.x && l.y === c.y);
+      store.checkpoint();
+      if (there) {
+        onSelect({ kind: 'light', id: there.id });
+        drag.current = { kind: there.angle !== undefined ? 'lightAim' : 'lightMove', id: there.id };
+        return;
+      }
+      const preset = presetById(lightPreset);
+      const light: MapLight = { id: uid(), x: c.x, y: c.y, on: true, ...specFromPreset(lightPreset, 0), ...(preset ? { name: preset.label } : {}) };
+      store.update((s) => ({ ...s, lights: [...(s.lights ?? []), light] }));
+      onSelect({ kind: 'light', id: light.id });
+      // A cone (bullseye lantern) is aimed by dragging.
+      drag.current = { kind: light.angle !== undefined ? 'lightAim' : 'lightMove', id: light.id };
+      return;
+    }
+
     if (tool === 'elevation') {
       const c = cellAt(g);
       if (e.ctrlKey || e.metaKey) {
@@ -493,7 +577,7 @@ export default function CombatCanvas(props: Props) {
     if (!d) {
       const g = toGrid(p);
       setHoverToken(tokenAt(g)?.id ?? null);
-      if (tool === 'fog' || tool === 'elevation') {
+      if (tool === 'fog' || tool === 'elevation' || lightPainting) {
         const c = cellAt(g);
         setBrushAt((b) => (b && b.x === c.x && b.y === c.y ? b : c));
       }
@@ -565,6 +649,37 @@ export default function CombatCanvas(props: Props) {
         store.update((s) => paintElev(s, cells, d.ft));
         break;
       }
+      case 'lightPaint': {
+        const c = cellAt(g);
+        if (c.x === d.last.x && c.y === d.last.y) break;
+        const cells = brushStroke(stepPath(d.last, c), lightBrush);
+        d.last = c;
+        setBrushAt(c);
+        store.update((s) => paintLightCells(s, cells, d.level));
+        break;
+      }
+      case 'lightRect':
+        setLightRect({ a: d.a, b: cellAt(g) });
+        break;
+      case 'lightMove': {
+        const c = cellAt(g);
+        store.update((s) => {
+          const l = (s.lights ?? []).find((x) => x.id === d.id);
+          return !l || (l.x === c.x && l.y === c.y) ? s : mapLight(s, d.id, (x) => ({ ...x, x: c.x, y: c.y }));
+        });
+        break;
+      }
+      case 'lightAim':
+        store.update((s) => {
+          const l = (s.lights ?? []).find((x) => x.id === d.id);
+          if (!l) return s;
+          const dx = g.x - (l.x + 0.5);
+          const dy = g.y - (l.y + 0.5);
+          if (Math.hypot(dx, dy) < 0.6) return s;
+          const angle = Math.round((((Math.atan2(dy, dx) * 180) / Math.PI) % 360 + 360) % 360 / 15) * 15 % 360;
+          return angle === l.angle ? s : mapLight(s, d.id, (x) => ({ ...x, angle }));
+        });
+        break;
       case 'elevRect':
         setElevRect({ a: d.a, b: cellAt(g), ft: d.ft });
         break;
@@ -598,6 +713,12 @@ export default function CombatCanvas(props: Props) {
       store.update((s) => ({ ...s, fog: paintFog(s.fog ?? NO_FOG, cells, d.reveal) }));
       setFogRect(null);
     }
+    if (d.kind === 'lightRect' && lightRect) {
+      const cells = cellsInRect(lightRect.a, lightRect.b);
+      store.update((s) => paintLightCells(s, cells, d.level));
+      setLightRect(null);
+    }
+    if (d.kind === 'lightPaint' || d.kind === 'lightRect' || d.kind === 'lightMove' || d.kind === 'lightAim') store.settle();
     if (d.kind === 'elevRect' && elevRect) {
       const cells = cellsInRect(elevRect.a, elevRect.b);
       store.update((s) => paintElev(s, cells, d.ft));
@@ -611,7 +732,7 @@ export default function CombatCanvas(props: Props) {
   };
 
   const cursor =
-    tool === 'ruler' || tool === 'template' || tool === 'fog' || tool === 'walls' || tool === 'elevation'
+    tool === 'ruler' || tool === 'template' || tool === 'fog' || tool === 'walls' || tool === 'elevation' || tool === 'light'
       ? 'crosshair'
       : drag.current?.kind === 'pan'
         ? 'grabbing'

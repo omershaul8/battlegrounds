@@ -1,4 +1,4 @@
-import type { Cell, Camera, FogState, GridConfig, Point, Ruler, RulerRule, Template, Token, View, Wall } from '../types';
+import type { Cell, Camera, FogState, GridConfig, LightLevel, MapLight, Point, Ruler, RulerRule, Template, Token, View, Wall } from '../types';
 import { imageToScreen } from './gridMath';
 import { gridToImage } from './snap';
 import { cubeSigns, handlePoint, templateDir } from './templates';
@@ -32,6 +32,12 @@ export interface SceneData {
   climbCost?: boolean;
   /** Token height badges: absolute height, or height above the ground under them. Absent = absolute. */
   elevationMode?: 'absolute' | 'relative';
+  /** Squares seen only in dim light (players screen): drawn with a light veil. */
+  dimCells?: string[];
+  /** Light level of each square (DM screen overlay); null/absent = daylight. */
+  lightLevels?: Map<string, LightLevel> | null;
+  /** Light sources placed on the map (DM screen). */
+  lights?: MapLight[];
   /** Movement range of the creature whose turn it is: squares it can still reach and feet it has left. */
   reach?: MovementReach | null;
 }
@@ -44,7 +50,7 @@ export interface MovementReach {
   speedFt: number;
 }
 
-export type SceneSelection = { kind: 'token'; id: string } | { kind: 'template'; id: string } | null;
+export type SceneSelection = { kind: 'token'; id: string } | { kind: 'template'; id: string } | { kind: 'light'; id: string } | null;
 
 export interface RenderOptions {
   image: HTMLImageElement;
@@ -225,7 +231,7 @@ function drawLabelBox(ctx: CanvasRenderingContext2D, lines: string[], x: number,
 }
 
 /** Fog over every unrevealed square of the map. Solid for players, see-through for the DM. */
-function drawFog(ctx: CanvasRenderingContext2D, fog: FogState, o: RenderOptions, grid: GridConfig, toScreen: (p: Point) => Point, cs: number) {
+function drawFog(ctx: CanvasRenderingContext2D, fog: FogState, o: RenderOptions, grid: GridConfig, toScreen: (p: Point) => Point, cs: number, dimCells?: string[]) {
   const { image, view } = o;
   const revealed = new Set(fog.revealed);
   const b = mapCellBounds(image.naturalWidth, image.naturalHeight, grid);
@@ -266,6 +272,85 @@ function drawFog(ctx: CanvasRenderingContext2D, fog: FogState, o: RenderOptions,
   ctx.fill(unknown);
   ctx.fillStyle = players ? 'rgba(11, 12, 16, 0.65)' : 'rgba(8, 10, 16, 0.28)';
   ctx.fill(veiled);
+  // Seen, but only in dim light: a lighter veil than the explored one.
+  if (players && dimCells?.length) {
+    const dim = new Path2D();
+    for (const k of dimCells) {
+      if (!revealed.has(k)) continue;
+      const [x, y] = k.split(',').map(Number);
+      const p = toScreen({ x, y });
+      dim.rect(p.x - 0.5, p.y - 0.5, cs + 1, cs + 1);
+    }
+    ctx.fillStyle = 'rgba(14, 18, 34, 0.42)';
+    ctx.fill(dim);
+  }
+  ctx.restore();
+}
+
+/** DM screen: how lit each square is (dark and dim tinted, magical darkness near black), and light markers. */
+function drawLighting(ctx: CanvasRenderingContext2D, levels: Map<string, LightLevel>, toScreen: (p: Point) => Point, cs: number) {
+  const paths: Record<'dim' | 'dark' | 'magic', Path2D> = { dim: new Path2D(), dark: new Path2D(), magic: new Path2D() };
+  for (const [k, l] of levels) {
+    if (l === 'bright') continue;
+    const [x, y] = k.split(',').map(Number);
+    const p = toScreen({ x, y });
+    paths[l].rect(p.x - 0.25, p.y - 0.25, cs + 0.5, cs + 0.5);
+  }
+  ctx.save();
+  ctx.fillStyle = 'rgba(10, 16, 44, 0.22)';
+  ctx.fill(paths.dim);
+  ctx.fillStyle = 'rgba(6, 10, 30, 0.5)';
+  ctx.fill(paths.dark);
+  ctx.fillStyle = 'rgba(12, 4, 24, 0.78)';
+  ctx.fill(paths.magic);
+  ctx.strokeStyle = 'rgba(168, 85, 247, 0.55)';
+  ctx.lineWidth = 1;
+  ctx.stroke(paths.magic);
+  ctx.restore();
+}
+
+/** A light source on the map: a small sun (grey when off), with its bright and dim rings when selected. */
+function drawLightMarker(ctx: CanvasRenderingContext2D, l: MapLight, toScreen: (p: Point) => Point, cs: number, selected: boolean) {
+  const c = toScreen({ x: l.x + 0.5, y: l.y + 0.5 });
+  const r = Math.max(6, Math.min(cs * 0.18, 11));
+  ctx.save();
+  if (selected) {
+    const cone = l.angle !== undefined && l.preset === 'bullseye-lantern';
+    for (const [ft, dash, color] of [[l.bright, [], 'rgba(255, 214, 102, 0.95)'], [l.bright + l.dim, [6, 5], 'rgba(255, 214, 102, 0.6)']] as const) {
+      if (!ft) continue;
+      const rr = (ft / 5) * cs;
+      ctx.beginPath();
+      if (cone) {
+        const a = (l.angle! * Math.PI) / 180;
+        const half = Math.atan(0.5);
+        ctx.moveTo(c.x, c.y);
+        ctx.arc(c.x, c.y, rr, a - half, a + half);
+        ctx.closePath();
+      } else ctx.arc(c.x, c.y, rr, 0, Math.PI * 2);
+      ctx.setLineDash(dash as unknown as number[]);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+  const on = l.on;
+  ctx.strokeStyle = on ? '#ffd666' : '#9ca3af';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    ctx.beginPath();
+    ctx.moveTo(c.x + Math.cos(a) * r * 1.25, c.y + Math.sin(a) * r * 1.25);
+    ctx.lineTo(c.x + Math.cos(a) * r * 1.75, c.y + Math.sin(a) * r * 1.75);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+  ctx.fillStyle = on ? '#ffd666' : '#4b5563';
+  ctx.fill();
+  ctx.lineWidth = selected ? 3 : 1.5;
+  ctx.strokeStyle = selected ? '#fff' : '#111';
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -556,7 +641,10 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
   }
 
   // Fog goes over the map, areas and trails but under tokens, so the DM can still see and move them.
-  if (opt.showFog && scene.fog?.enabled) drawFog(ctx, scene.fog, opt, grid, toScreen, cs);
+  // Light (DM screen): tint under the fog, so fogged squares still show how dark they are.
+  if (opt.audience === 'dm' && scene.lightLevels) drawLighting(ctx, scene.lightLevels, toScreen, cs);
+  if (opt.showFog && scene.fog?.enabled) drawFog(ctx, scene.fog, opt, grid, toScreen, cs, scene.dimCells);
+  if (opt.audience === 'dm') for (const l of scene.lights ?? []) drawLightMarker(ctx, l, toScreen, cs, sel?.kind === 'light' && sel.id === l.id);
   if (opt.audience === 'dm' && scene.walls?.length) drawWalls(ctx, scene.walls, toScreen, cs);
 
   // Tokens. Name and distance tags are drawn afterwards so neighbours never cover them.

@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_DIAGONAL_LIMIT, type RulerRule, type Scenario, type Template, type TemplateKind, type Token, type TokenSize } from '../../types';
+import { DEFAULT_DIAGONAL_LIMIT, type MapLight, type RulerRule, type Scenario, type Template, type TemplateKind, type Token, type TokenSize } from '../../types';
 import type { Selection, TemplateDraft, Tool } from './CombatCanvas';
 import type { ScenarioStore } from '../../hooks/useScenario';
 import { SIZE_NAMES, TEMPLATE_NAMES, freeSpotNear, newToken, resetTrail, setTokenElevation, tokensInCells } from '../../lib/scenario';
@@ -14,6 +14,7 @@ import { describe as describeCondition } from '../../lib/conditions';
 import { areasAt, effectsSummary } from '../../lib/areaEffects';
 import { effectiveSpeed } from '../../lib/reach';
 import AreaEffectsEditor from './AreaEffectsEditor';
+import LightCard, { LightPicker } from './LightCard';
 
 export const PALETTE = [
   { color: '#2f6fed', name: 'Party' },
@@ -46,6 +47,9 @@ interface Props {
   /** DM screen: draw the painted elevation. */
   showElevation: boolean;
   onShowElevation: (on: boolean) => void;
+  /** DM screen: draw how lit the map is. */
+  showLighting: boolean;
+  onShowLighting: (on: boolean) => void;
   /** Roll a formula in the dice tray, labelled. */
   onRoll: (formula: string, label: string) => void;
 }
@@ -81,6 +85,17 @@ export default function CombatSidebar(p: Props) {
 
   const token = selection?.kind === 'token' ? scenario.tokens.find((t) => t.id === selection.id) : undefined;
   const template = selection?.kind === 'template' ? scenario.templates.find((t) => t.id === selection.id) : undefined;
+  const light = selection?.kind === 'light' ? scenario.lights?.find((l) => l.id === selection.id) : undefined;
+  const changeLight = (patch: Partial<MapLight>, record = false) =>
+    light &&
+    (record ? store.change : store.update)((s) => ({ ...s, lights: (s.lights ?? []).map((l) => (l.id === light.id ? { ...l, ...patch } : l)) }));
+  const setSense = (key: 'darkvision' | 'blindsight' | 'magicSight', v: string) => {
+    if (!token) return;
+    const senses = { ...token.senses };
+    if (v) senses[key] = Number(v);
+    else delete senses[key];
+    changeToken({ senses: Object.keys(senses).length ? senses : undefined });
+  };
 
   const editToken = (patch: Partial<Token>) =>
     token && store.update((s) => ({ ...s, tokens: s.tokens.map((t) => (t.id === token.id ? { ...t, ...patch } : t)) }));
@@ -275,6 +290,27 @@ export default function CombatSidebar(p: Props) {
             <input id="token-climb" type="checkbox" checked={!!token.climbSpeed} onChange={(e) => changeToken({ climbSpeed: e.target.checked || undefined })} />
             Climb speed (ignore climbing cost)
           </label>
+          <div className="field">
+            <span>Carries a light</span>
+            <LightPicker id="token-light" value={token.light} allowNone trackEdit={trackEdit}
+              onChange={(v) => store.change((s) => ({ ...s, tokens: s.tokens.map((t) => (t.id === token.id ? { ...t, light: v } : t)) }))} />
+          </div>
+          <div className="field senses">
+            <span>Senses</span>
+            {([
+              ['darkvision', 'Darkvision', [30, 60, 90, 120]],
+              ['blindsight', 'Blindsight', [10, 30, 60]],
+              ['magicSight', "Devil's Sight / Truesight", [60, 120]],
+            ] as const).map(([key, label, ranges]) => (
+              <label key={key} className="sense">{label}
+                <select id={`token-${key}`} value={token.senses?.[key] ?? ''} onChange={(e) => setSense(key, e.target.value)}>
+                  <option value="">none</option>
+                  {ranges.map((r) => <option key={r} value={r}>{r} ft</option>)}
+                </select>
+              </label>
+            ))}
+            <p className="hint">Used when the party's vision reveals the fog: darkvision sees dim light as bright and darkness as dim; blindsight and Devil's Sight / Truesight also see into magical darkness.</p>
+          </div>
           <div className="row">
             <button onClick={() => portraitInput.current?.click()}>{token.image ? 'Change picture' : 'Add picture'}</button>
             {token.image && <button onClick={() => changeToken({ image: undefined })}>Remove picture</button>}
@@ -310,6 +346,11 @@ export default function CombatSidebar(p: Props) {
             Delete token
           </button>
         </section>
+      )}
+
+      {light && (
+        <LightCard light={light} trackEdit={trackEdit} onChange={changeLight}
+          onDelete={() => { store.change((s) => ({ ...s, lights: (s.lights ?? []).filter((l) => l.id !== light.id) })); onSelect(null); }} />
       )}
 
       {showDraft && (
@@ -440,6 +481,30 @@ export default function CombatSidebar(p: Props) {
           Walls and closed doors block movement
         </label>
         <p className="hint">Low walls can be climbed over (up to 5 ft above a creature's feet, at climbing cost) or flown over.</p>
+      </section>
+
+      <section>
+        <h2>Lighting</h2>
+        <div className="seg" role="radiogroup" aria-label="Ambient light">
+          {([['bright', 'Bright'], ['dim', 'Dim'], ['dark', 'Dark']] as const).map(([v, label]) => (
+            <button key={v} role="radio" aria-checked={(scenario.ambientLight ?? 'bright') === v} className={(scenario.ambientLight ?? 'bright') === v ? 'active' : ''}
+              onClick={() => store.change((s) => ({ ...s, ambientLight: v === 'bright' ? undefined : v }))}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <label className="check">
+          <input id="show-lighting" type="checkbox" checked={p.showLighting} onChange={(e) => p.onShowLighting(e.target.checked)} />
+          Show lighting on my screen
+        </label>
+        <p className="hint">
+          Ambient light covers the whole map (daylight, twilight, a dungeon). Use the Light tool (L) to place torches, lanterns and spells, or to
+          paint lit rooms and magical darkness. In split screen with "Reveal what the party can see", darkness hides squares and creatures
+          from the players; dim squares are veiled.
+        </p>
+        {scenario.lightAreas && (
+          <button onClick={() => store.change((s) => ({ ...s, lightAreas: undefined }))}>Clear painted light</button>
+        )}
       </section>
 
       <section>

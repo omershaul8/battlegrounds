@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Combat, FogState, Scenario, Template, Token, Wall } from '../types';
+import type { Combat, FogState, LightLevel, MapLight, Scenario, Template, Token, Wall } from '../types';
 import { clearScenario, loadScenario, saveScenario } from '../lib/storage';
 
 interface Snapshot {
@@ -9,6 +9,8 @@ interface Snapshot {
   walls: Wall[] | undefined;
   combat: Combat | undefined;
   elevation: Record<string, number> | undefined;
+  lights: MapLight[] | undefined;
+  lightAreas: Record<string, LightLevel> | undefined;
 }
 
 const LIMIT = 200;
@@ -66,6 +68,8 @@ export function useScenario() {
           walls: current.current.walls,
           combat: current.current.combat,
           elevation: current.current.elevation,
+          lights: current.current.lights,
+          lightAreas: current.current.lightAreas,
         }
       : null;
 
@@ -88,7 +92,7 @@ export function useScenario() {
   const settle = useCallback(() => {
     const top = past.current[past.current.length - 1];
     const s = current.current;
-    if (top && s && top.tokens === s.tokens && top.templates === s.templates && top.fog === s.fog && top.walls === s.walls && top.combat === s.combat && top.elevation === s.elevation) {
+    if (top && s && top.tokens === s.tokens && top.templates === s.templates && top.fog === s.fog && top.walls === s.walls && top.combat === s.combat && top.elevation === s.elevation && top.lights === s.lights && top.lightAreas === s.lightAreas) {
       past.current.pop();
       sync();
     }

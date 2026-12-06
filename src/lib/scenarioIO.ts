@@ -1,4 +1,4 @@
-import type { Scenario } from '../types';
+import type { LightLevel, Scenario } from '../types';
 import { DEFAULT_DIAGONAL_LIMIT, DEFAULT_GRID, DEFAULT_PLAYERS } from '../types';
 
 export interface ExportedScenario extends Omit<Scenario, 'map'> {
@@ -46,6 +46,9 @@ export function exportScenario(s: Scenario, mapDataUrl: string): string {
     elevation: s.elevation,
     climbCost: s.climbCost,
     elevationMode: s.elevationMode,
+    ambientLight: s.ambientLight,
+    lightAreas: s.lightAreas,
+    lights: s.lights,
   };
   return JSON.stringify(out);
 }
@@ -97,6 +100,11 @@ export function parseScenario(text: string): Scenario {
     elevation: parseElevation(d.elevation),
     climbCost: d.climbCost === false ? false : undefined,
     elevationMode: d.elevationMode === 'relative' ? 'relative' : undefined,
+    ambientLight: d.ambientLight === 'dim' || d.ambientLight === 'dark' ? d.ambientLight : undefined,
+    lightAreas: parseLightAreas(d.lightAreas),
+    lights: Array.isArray(d.lights)
+      ? d.lights.filter((l) => l && typeof l.x === 'number' && typeof l.y === 'number' && typeof l.bright === 'number' && typeof l.dim === 'number')
+      : undefined,
   };
 }
 
@@ -105,6 +113,16 @@ function parseElevation(raw: unknown): Record<string, number> | undefined {
   const out: Record<string, number> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (/^-?\d+,-?\d+$/.test(k) && typeof v === 'number' && Number.isFinite(v) && v !== 0) out[k] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+const LEVELS = new Set(['bright', 'dim', 'dark', 'magic']);
+function parseLightAreas(raw: unknown): Record<string, LightLevel> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: Record<string, LightLevel> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (/^-?\d+,-?\d+$/.test(k) && typeof v === 'string' && LEVELS.has(v)) out[k] = v as LightLevel;
   }
   return Object.keys(out).length ? out : undefined;
 }

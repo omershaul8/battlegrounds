@@ -1,4 +1,5 @@
-import type { FogMode, MeasureMode, Tool, WallMode } from './CombatCanvas';
+import { PAINT_LABEL, type FogMode, type LightMode, type MeasureMode, type PaintLight, type Tool, type WallMode } from './CombatCanvas';
+import { LIGHT_PRESETS, lightRangeLabel } from '../../lib/lighting';
 import { BRUSH_SIZES } from '../../lib/fog';
 
 interface Props {
@@ -27,6 +28,14 @@ interface Props {
   onElevHeight: (ft: number) => void;
   elevBrush: number;
   onElevBrush: (n: number) => void;
+  lightMode: LightMode;
+  onLightMode: (m: LightMode) => void;
+  lightPreset: string;
+  onLightPreset: (id: string) => void;
+  paintLight: PaintLight;
+  onPaintLight: (l: PaintLight) => void;
+  lightBrush: number;
+  onLightBrush: (n: number) => void;
   /** "Round 3 · Goblin 2" while a combat is running. */
   turnLabel?: string | null;
   onNextTurn?: () => void;
@@ -40,9 +49,12 @@ const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
   { id: 'template', label: 'Area', key: 'A', hint: 'Click an origin point and drag to aim a spell area' },
   { id: 'elevation', label: 'Height', key: 'E', hint: 'Paint ground height (ledges, pits); Shift-drag for a rectangle, Alt for ground level, Ctrl-click to pick a height' },
   { id: 'walls', label: 'Walls', key: 'W', hint: 'Click corners to draw walls and doors; double-click or right-click to finish' },
+  { id: 'light', label: 'Light', key: 'L', hint: 'Place light sources (torches, lanterns, spells) or paint light and darkness' },
 ];
 
 const WALL_HEIGHTS = [3, 5, 10, 15, 20];
+
+const lightPainting = (tool: Tool, mode: LightMode) => tool === 'light' && mode === 'paint';
 
 function BrushSizes({ value, onChange }: { value: number; onChange: (n: number) => void }) {
   return (
@@ -61,6 +73,7 @@ function BrushSizes({ value, onChange }: { value: number; onChange: (n: number) 
 export default function ToolBar(props: Props) {
   const { tool, onTool, onUndo, onRedo, canUndo, canRedo, onZoom, onFit, diceOpen, onDice, split, fogMode, onFogMode, fogBrush, onFogBrush, wallMode, onWallMode, turnLabel, onNextTurn } = props;
   const { wallHeight, onWallHeight, measureMode, onMeasureMode, elevHeight, onElevHeight, elevBrush, onElevBrush } = props;
+  const { lightMode, onLightMode, lightPreset, onLightPreset, paintLight, onPaintLight, lightBrush, onLightBrush } = props;
   const tools = split ? [...TOOLS, FOG_TOOL] : TOOLS;
   return (
     <div className="toolbar" role="toolbar" aria-label="Map tools">
@@ -138,6 +151,40 @@ export default function ToolBar(props: Props) {
         </div>
       )}
       {tool === 'elevation' && <BrushSizes value={elevBrush} onChange={onElevBrush} />}
+      {tool === 'light' && (
+        <div className="group" role="radiogroup" aria-label="Light tool mode">
+          {([['place', 'Place light', 'Click a square to place the chosen light; drag a light to move it (a bullseye lantern: drag to aim)'],
+            ['paint', 'Paint', 'Paint squares bright, dim, dark or magical darkness; Shift-drag for a rectangle, Alt to clear']] as [LightMode, string, string][]).map(([m, label, hint]) => (
+            <button key={m} role="radio" aria-checked={lightMode === m} title={hint} className={lightMode === m ? 'active' : ''} onClick={() => onLightMode(m)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {tool === 'light' && lightMode === 'place' && (
+        <div className="group" title="Light source to place, with its range from the rules">
+          <select id="light-preset" aria-label="Light source" value={lightPreset} onChange={(e) => onLightPreset(e.target.value)}>
+            {(['Equipment', 'Spells', 'Scenery'] as const).map((g) => (
+              <optgroup key={g} label={g === 'Scenery' ? "Scenery (DM's choice)" : g}>
+                {LIGHT_PRESETS.filter((p) => p.group === g).map((p) => (
+                  <option key={p.id} value={p.id}>{p.label} · {lightRangeLabel({ ...p, preset: p.id })}</option>
+                ))}
+              </optgroup>
+            ))}
+            <option value="custom">Custom (set the range after placing)</option>
+          </select>
+        </div>
+      )}
+      {lightPainting(tool, lightMode) && (
+        <div className="group" role="radiogroup" aria-label="Light to paint">
+          {(['bright', 'dim', 'dark', 'magic', 'clear'] as PaintLight[]).map((l) => (
+            <button key={l} role="radio" aria-checked={paintLight === l} className={paintLight === l ? 'active' : ''} onClick={() => onPaintLight(l)}>
+              {PAINT_LABEL[l]}
+            </button>
+          ))}
+        </div>
+      )}
+      {lightPainting(tool, lightMode) && <BrushSizes value={lightBrush} onChange={onLightBrush} />}
       {tool === 'fog' && <BrushSizes value={fogBrush} onChange={onFogBrush} />}
       {turnLabel && (
         <div className="group turn-badge">

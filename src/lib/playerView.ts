@@ -24,6 +24,8 @@ export interface PlayerScene {
   climbCost?: boolean;
   elevationMode?: 'absolute' | 'relative';
   reach?: MovementReach;
+  /** Squares the party sees only in dim light (drawn veiled). */
+  dimCells?: string[];
 }
 
 export interface PlayerInitiative {
@@ -61,7 +63,7 @@ function publicToken(t: Token, shareTrails: boolean): Token {
  */
 export function toPlayerScene(
   s: Scenario,
-  ui: { ruler: Ruler | null; camera: Camera | null; visible?: Set<string> | null; focus?: string | null; reach?: MovementReach | null },
+  ui: { ruler: Ruler | null; camera: Camera | null; visible?: Set<string> | null; focus?: string | null; reach?: MovementReach | null; dim?: Set<string> | null },
 ): PlayerScene {
   const players = { ...DEFAULT_PLAYERS, ...s.players };
   const fog = effectiveFog(s.fog ?? NO_FOG, ui.visible ?? null);
@@ -131,5 +133,6 @@ export function toPlayerScene(
     ...(s.climbCost === false ? { climbCost: false } : {}),
     ...(s.elevationMode ? { elevationMode: s.elevationMode } : {}),
     ...(reach ? { reach } : {}),
+    ...(fog.enabled && fog.vision && ui.dim?.size ? { dimCells: [...ui.dim] } : {}),
   };
 }
