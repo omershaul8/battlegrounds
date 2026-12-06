@@ -88,6 +88,10 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   diagonals. **Climbing on foot costs extra** (PHB: +1 ft per ft; `climb + 2×over`, rounded up to 5 ft): setting
   "Climbing costs extra movement" (`climbCost`, absent = on; `false` = off). Flying (token elevation > 0) never
   climbs. Example: walking onto a 10 ft ledge = 5 + 5 (3D) + 10 climbing. Diagonal limit stays horizontal only.
+- **Flyers keep their absolute height** while moving (`tokenZAt`: max(ground, start z); `keepAbsoluteHeight`
+  recomputes `elevation` after the move): crossing lower ledges/pits costs nothing extra; ground higher than the
+  flyer lifts it (3D movement, no climbing) and it then stands there. Walkers follow the ground. Used by dragging,
+  `stepRule` (walls, `zAt` param) and the movement range. The Absolute/Above ground toggle is display-only.
 - **Walls with height** (`Wall.height`, absent = full): toolbar Height Full/3/5/10/15/20/custom, "Set height" mode;
   low walls drawn dashed with a tag. Base = higher ground of the two squares (parapets sit on ledges). Sight: eyes at
   creature top (size×5 ft), squares looked at 5 ft above their ground; low walls block only below their top.
@@ -133,7 +137,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - `.github/workflows/pages.yml` – test, build, deploy on push to `main`.
 
 ## Testing approach
-- `npm test` (Vitest, ~114 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
+- `npm test` (Vitest, ~117 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
   (preinstalled Chromium; `NODE_PATH=$(npm root -g)`), driving `npx vite --port 5173`; two pages in one browser
   context test split screen (a test BroadcastChannel listener captures `scene` messages). Scratchpad scripts may
   be gone in a new session; recreate as needed. The test map was a generated 1000×700 PNG with a 70 px grid at
@@ -150,13 +154,12 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Icons from game-icons.net (CC BY 3.0): keep the credit (sidebar + README).
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
-## Current state (2026-12-03)
-- Branch `claude/map-grid-alignment` and `main` are in sync and deployed to GitHub Pages; nothing unpushed.
-- Latest: site version (v1.29–1.30), area effects (v1.31), token speed + movement range (v1.32).
+## Current state (2026-12-06)
+- v1.34 (flyers keep absolute height; task #1 "height measurements bug") committed locally and on the artifact,
+  **not pushed yet**. Everything up to v1.33 is pushed and deployed.
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
-  add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #1 height measurements bug
-  (waiting for the user's details), #2 remote players mode.
+  add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #28 configuration tabs UI (added by the user).
 
 ## Backlog / ideas raised
 - Remote players (phase 2): PeerJS room code, players move their own tokens (DM authoritative), local cameras.

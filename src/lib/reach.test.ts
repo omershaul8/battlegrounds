@@ -73,3 +73,13 @@ describe('movement range', () => {
     expect(reachFootprint(r, 2).size).toBe(6);
   });
 });
+
+describe('flying creatures in the movement range', () => {
+  it('cross lower ledges at no extra cost', () => {
+    const t = tok(0, 0, { elevation: 20 });
+    const r = reachableCells(base({ tokens: [t], elevation: { '1,0': 10, '2,0': 10 } }), t, 30);
+    expect(r.get('2,0')).toBe(10);
+    const walker = tok(0, 0);
+    expect(reachableCells(base({ tokens: [walker], elevation: { '1,0': 10, '2,0': 10 } }), walker, 30).get('2,0')).toBe(25);
+  });
+});

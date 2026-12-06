@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { moveCostFt, pathDistanceFt, climbExtraFt } from './distance';
 import { elevationRegions, heightEdges, paintElevation, straightLineFt, tokenDistanceFt, tokenGap, tokenGround, tokenZ } from './elevation';
-import { moveToken, newToken, setTokenElevation, tokenZAt } from './scenario';
+import { keepAbsoluteHeight, moveToken, newToken, setTokenElevation, tokenZAt } from './scenario';
 import { stepRule } from './walls';
 import { visibleCells } from './vision';
 import { coverFromWalls } from './cover';
@@ -157,11 +157,34 @@ describe('straight-line distance and flying over terrain', () => {
     expect(straightLineFt({ dx: 4, dy: 0, dz: 2 })).toBe(22);
     expect(straightLineFt(tokenGap(tok(0, 0), tok(3, 3), undefined))).toBe(21);
   });
-  it('a flyer crossing a ledge moves up and down but does not climb', () => {
-    const e = { '2,0': 10 };
+  it('a flyer keeps its absolute height over lower ledges and drops', () => {
+    const e = { '2,0': 10, '4,0': -10 };
     const t = tok(0, 0, { elevation: 20 });
-    const moved = moveToken(t, 3, 0, null, undefined, tokenZAt(e, t));
-    expect(moved.trail.some((p) => p.climb)).toBe(false);
-    expect(pathDistanceFt(moved.trail, '5-5-5')).toBe(25);
+    const zAt = tokenZAt(e, t);
+    const moved = keepAbsoluteHeight(moveToken(t, 3, 0, null, undefined, zAt), zAt, e);
+    expect(moved.trail.map((p) => p.z)).toEqual([20, 20, 20, 20]);
+    expect(pathDistanceFt(moved.trail, '5-5-5')).toBe(15); // no height change, no climbing
+    expect(moved.elevation).toBe(20); // (3,0) is flat ground again
+    const onLedge = keepAbsoluteHeight(moveToken(t, 2, 0, null, undefined, zAt), zAt, e);
+    expect(onLedge.elevation).toBe(10); // 20 ft absolute = 10 ft above the ledge
+    const overPit = keepAbsoluteHeight(moveToken(t, 4, 0, null, undefined, zAt), zAt, e);
+    expect(overPit.elevation).toBe(30);
+  });
+  it('a flyer rises over ground higher than itself, then stands on it', () => {
+    const e = { '2,0': 20 };
+    const t = tok(0, 0, { elevation: 10 });
+    const zAt = tokenZAt(e, t);
+    const moved = keepAbsoluteHeight(moveToken(t, 2, 0, null, undefined, zAt), zAt, e);
+    expect(moved.trail.map((p) => p.z)).toEqual([10, 10, 20]);
+    expect(moved.trail.some((p) => p.climb)).toBe(false); // flying, not climbing
+    expect(moved.elevation).toBeUndefined(); // now on the cliff top
+    expect(pathDistanceFt(moved.trail, '5-5-5')).toBe(15);
+  });
+  it('a flyer at a low wall\'s height crosses it, wherever the ground is', () => {
+    const w = [wall(2, 0, 2, 1, { height: 5 })];
+    const t = tok(0, 0, { elevation: 10 });
+    const e = { '1,0': 10 }; // the flyer at 10 ft absolute sits on this ledge's surface, still at 10 ft
+    expect(stepRule(w, t, e, tokenZAt(e, t))!({ x: 1, y: 0 }, { x: 2, y: 0 })).toBe(5); // wall top 15 on the ledge side
+    expect(stepRule(w, t, undefined, tokenZAt(undefined, t))!({ x: 1, y: 0 }, { x: 2, y: 0 })).toBe(0);
   });
 });

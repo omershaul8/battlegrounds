@@ -3,7 +3,7 @@ import type { Camera, Cell, Point, Ruler, Scenario, Template, Token, View, Wall 
 import { screenToImage, imageToScreen } from '../../lib/gridMath';
 import { cellAt, gridToImage, imageToGrid, snapAngle, snapHalf } from '../../lib/snap';
 import { cellsInTemplate, handlePoint } from '../../lib/templates';
-import { moveToken, tokenZAt, uid } from '../../lib/scenario';
+import { keepAbsoluteHeight, moveToken, tokenZAt, uid } from '../../lib/scenario';
 import { groundAt, paintElevation } from '../../lib/elevation';
 import { difficultAt, difficultCells } from '../../lib/areaEffects';
 import { HANDLE_R, cameraForView, drawScene, type MovementReach } from '../../lib/renderScene';
@@ -522,8 +522,11 @@ export default function CombatCanvas(props: Props) {
         store.update((s) =>
           mapToken(s, d.id, (t) => {
             // Walls and closed doors stop the token unless the DM turned that off; low walls can be climbed or flown over.
-            const rule = s.blockMovement !== false ? stepRule(s.walls, t, s.elevation) : undefined;
-            return moveToken(t, x, y, s.diagonalLimit, rule, s.elevation ? tokenZAt(s.elevation, t) : undefined, difficultAt(difficult, t.size));
+            const zAt = s.elevation ? tokenZAt(s.elevation, t) : undefined;
+            const rule = s.blockMovement !== false ? stepRule(s.walls, t, s.elevation, zAt) : undefined;
+            const moved = moveToken(t, x, y, s.diagonalLimit, rule, zAt, difficultAt(difficult, t.size));
+            // Flying creatures keep their absolute height over terrain.
+            return zAt && moved !== t ? keepAbsoluteHeight(moved, zAt, s.elevation) : moved;
           }),
         );
         break;

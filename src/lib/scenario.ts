@@ -1,6 +1,6 @@
 import { DEFAULT_DIAGONAL_LIMIT, type Cell, type GridConfig, type Scenario, type Template, type Token, type TokenSize, type TrailPoint } from '../types';
 import { countDiagonals, stepPathLimited } from './distance';
-import { tokenZ, type ElevationMap } from './elevation';
+import { tokenGround, tokenZ, type ElevationMap } from './elevation';
 
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10);
@@ -125,8 +125,29 @@ export function setTokenElevation(t: Token, elevation: number, elev: ElevationMa
   return next;
 }
 
-/** zAt for moveToken: the token's absolute height with its top-left on a square. */
-export const tokenZAt = (elev: ElevationMap, t: Token) => (c: Cell) => tokenZ(elev, { ...t, x: c.x, y: c.y });
+/**
+ * zAt for moveToken: the token's absolute height with its top-left on a square.
+ * A creature on the ground follows the ground. A flying one (elevation > 0) keeps its absolute height over
+ * lower ground and drops, and only rises where the ground is higher than it is.
+ */
+export const tokenZAt = (elev: ElevationMap, t: Token) => {
+  const z0 = tokenZ(elev, t);
+  return (c: Cell) => {
+    const ground = tokenGround(elev, { size: t.size, x: c.x, y: c.y });
+    return t.elevation ? Math.max(ground, z0) : ground;
+  };
+};
+
+/** After a move: a flying creature's height above the ground is whatever keeps its absolute height. */
+export function keepAbsoluteHeight(moved: Token, zAt: (c: Cell) => number, elev: ElevationMap): Token {
+  if (!moved.elevation) return moved;
+  const e = zAt({ x: moved.x, y: moved.y }) - tokenGround(elev, moved);
+  if (e === moved.elevation) return moved;
+  const next: Token = { ...moved };
+  if (e > 0) next.elevation = e;
+  else delete next.elevation;
+  return next;
+}
 
 export function resetTrail(t: Token): Token {
   return { ...t, start: { x: t.x, y: t.y }, trail: [{ x: t.x, y: t.y }] };

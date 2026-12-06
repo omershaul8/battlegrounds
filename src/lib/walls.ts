@@ -107,11 +107,17 @@ export const STEP_OVER_FT = 5;
  * Full walls and closed doors always block; a low wall is crossed freely by a creature at or above its top,
  * and climbed over when its top is at most STEP_OVER_FT above the creature's feet.
  */
-export function stepRule(walls: Wall[] | undefined, t: Pick<Token, 'size' | 'elevation'>, elev: ElevationMap): ((from: Cell, to: Cell) => number | false) | undefined {
+export function stepRule(
+  walls: Wall[] | undefined,
+  t: Pick<Token, 'size' | 'elevation'>,
+  elev: ElevationMap,
+  /** The creature's absolute height on a square while moving (tokenZAt); default: ground + its elevation. */
+  zAt?: (c: Cell) => number,
+): ((from: Cell, to: Cell) => number | false) | undefined {
   const blocking = (walls ?? []).filter(blocksSight);
   if (!blocking.length) return undefined;
   return (from, to) => {
-    const z = tokenZ(elev, { x: from.x, y: from.y, size: t.size, elevation: t.elevation });
+    const z = zAt ? zAt(from) : tokenZ(elev, { x: from.x, y: from.y, size: t.size, elevation: t.elevation });
     let over = 0;
     for (let j = 0; j < t.size; j++) {
       for (let i = 0; i < t.size; i++) {

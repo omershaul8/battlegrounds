@@ -1,8 +1,8 @@
 import type { Cell, Scenario, Template, Token } from '../types';
 import { areasAt, difficultAt, difficultCells } from './areaEffects';
 import { countDiagonals, climbExtraFt, pathDistanceFt } from './distance';
-import { tokenZ } from './elevation';
 import { stepRule } from './walls';
+import { tokenZAt } from './scenario';
 
 /**
  * A speed-reduction note applied to a speed: "halved" / "half" → half, "−10 ft" / "-10" → minus,
@@ -52,7 +52,8 @@ export function reachableCells(
   const out = new Map<string, number>();
   if (budgetFt < 0) return out;
   const elev = s.elevation;
-  const canStep = s.blockMovement !== false ? stepRule(s.walls, t, elev) : undefined;
+  const zAt = tokenZAt(elev, t);
+  const canStep = s.blockMovement !== false ? stepRule(s.walls, t, elev, zAt) : undefined;
   const isDifficult = difficultAt(difficultCells(s.templates), t.size);
   const walking = !t.elevation;
   const charge = s.climbCost !== false && !t.climbSpeed;
@@ -60,7 +61,6 @@ export function reachableCells(
   const usedDiagonals = countDiagonals(t.trail);
   // Diagonals already taken this turn also decide whether the next one costs 10 ft with 5-10-5.
   const parity0 = usedDiagonals % 2;
-  const zAt = (c: Cell) => tokenZ(elev, { ...t, x: c.x, y: c.y });
 
   // Dijkstra over (square, diagonals used against the limit, parity of 5-10-5 diagonals).
   interface State { x: number; y: number; d: number; p: number; cost: number }
