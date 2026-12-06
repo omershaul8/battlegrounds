@@ -81,6 +81,12 @@ export default function LightCard({ light, onChange, onDelete, trackEdit }: Card
       </label>
       <LightPicker id="light-kind" value={light} trackEdit={trackEdit}
         onChange={(v) => v && onChange({ preset: v.preset, bright: v.bright, dim: v.dim, angle: v.angle }, true)} />
+      <p className="hint">
+        {light.entered
+          ? 'A party member has been in its light, so the players screen shows its glow. '
+          : 'Players see the light itself from afar; its glow shows on their screen once a party member stands in its light. '}
+        {light.entered && <button type="button" className="mini" onClick={() => onChange({ entered: undefined }, true)}>Hide glow again</button>}
+      </p>
       <p className="hint">Drag the light with the Light tool to move it{light.angle !== undefined ? ' or to aim its cone' : ''}. Walls block its light.</p>
       <button className="danger" onClick={onDelete}>Delete light</button>
     </section>

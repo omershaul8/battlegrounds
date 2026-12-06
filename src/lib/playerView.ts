@@ -1,6 +1,7 @@
-import { DEFAULT_PLAYERS, type Camera, type FogState, type GridConfig, type RulerRule, type Ruler, type Scenario, type Template, type Token } from '../types';
+import { DEFAULT_PLAYERS, type MapLight, type Camera, type FogState, type GridConfig, type RulerRule, type Ruler, type Scenario, type Template, type Token } from '../types';
 import { NO_FOG, tokenUnderFog } from './fog';
 import { effectiveFog } from './vision';
+import { lightsInSight } from './lighting';
 import { isParty } from './initiative';
 import type { MovementReach } from './renderScene';
 
@@ -26,6 +27,8 @@ export interface PlayerScene {
   reach?: MovementReach;
   /** Squares the party sees only in dim light (drawn veiled). */
   dimCells?: string[];
+  /** Light sources players can see: lit ones in a party member's sight, unlit ones on seen squares. */
+  lights?: MapLight[];
 }
 
 export interface PlayerInitiative {
@@ -52,6 +55,7 @@ function publicToken(t: Token, shareTrails: boolean): Token {
     ...(t.vision ? { vision: t.vision } : {}),
     ...(t.elevation ? { elevation: t.elevation } : {}),
     ...(t.climbSpeed ? { climbSpeed: true } : {}),
+    ...(t.light ? { light: t.light } : {}),
   };
   if (!t.secretConditions && t.conditions?.length) out.conditions = t.conditions;
   return out;
@@ -117,6 +121,15 @@ export function toPlayerScene(
   if (ui.reach && players.showReach !== false && tokens.some((t) => t.id === ui.reach!.tokenId)) {
     reach = fog.enabled ? { ...ui.reach, cells: ui.reach.cells.filter((k) => revealed.has(k)) } : ui.reach;
   }
+  // Light sources: a burning light is seen from afar (line of sight from a party member, within its sight range);
+  // an unlit one only on a square players see. Without token vision, players see every light the fog doesn't hide.
+  let lights: MapLight[] | undefined;
+  if (s.lights?.length) {
+    const inSight = fog.enabled && fog.vision ? lightsInSight(s) : null;
+    lights = s.lights
+      .filter((l) => (inSight ? (l.on && inSight.has(l.id)) || revealed.has(`${l.x},${l.y}`) : !fog.enabled || revealed.has(`${l.x},${l.y}`)))
+      .map(({ name: _name, ...l }) => l);
+  }
   return {
     grid: s.grid,
     tokens,
@@ -134,5 +147,6 @@ export function toPlayerScene(
     ...(s.elevationMode ? { elevationMode: s.elevationMode } : {}),
     ...(reach ? { reach } : {}),
     ...(fog.enabled && fog.vision && ui.dim?.size ? { dimCells: [...ui.dim] } : {}),
+    ...(lights?.length ? { lights } : {}),
   };
 }

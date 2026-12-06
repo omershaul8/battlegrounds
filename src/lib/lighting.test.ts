@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LIGHT_PRESETS, lightLevels, lightRangeLabel, specFromPreset } from './lighting';
+import { LIGHT_PRESETS, lightLevels, lightRangeLabel, lightsEnteredBy, specFromPreset } from './lighting';
 import { visibility, visibleCells } from './vision';
 import { newToken } from './scenario';
 import { toPlayerScene } from './playerView';
@@ -105,5 +105,28 @@ describe('players screen', () => {
     expect(run(sc(gob)).tokens.map((t) => t.id)).not.toContain(gob.id);
     expect(run(sc({ ...gob, light: specFromPreset('torch') })).tokens.map((t) => t.id)).toContain(gob.id);
     expect(run(sc(gob)).dimCells).toContain('6,5');
+  });
+});
+
+describe('light sources on the players screen', () => {
+  const fog = { enabled: true, revealed: [] as string[], vision: true };
+  const run = (s: Scenario) => {
+    const v = visibility(s, B, lightLevels(s, B));
+    return toPlayerScene(s, { ruler: null, camera: null, visible: v.visible, dim: v.dim });
+  };
+  it('a burning light is seen from afar, across darkness, but not through walls', () => {
+    const far = lamp(15, 5, { name: 'Brazier of secrets' });
+    const s = base({ ambientLight: 'dark', fog, tokens: [viewer(0, 5)], lights: [far] });
+    const p = run(s);
+    expect(p.lights?.map((l) => l.id)).toEqual([far.id]);
+    expect(p.lights?.[0].name).toBeUndefined(); // the DM's name for it stays private
+    expect(run({ ...s, walls: [wall(8, 0, 8, 10)] }).lights).toBeUndefined();
+    expect(run({ ...s, lights: [{ ...far, on: false }] }).lights).toBeUndefined(); // unlit and unseen
+  });
+  it('a light counts as entered once a party member stands in it', () => {
+    const l = lamp(10, 5);
+    expect(lightsEnteredBy(base({ tokens: [viewer(0, 5)], lights: [l] })).size).toBe(0);
+    expect(lightsEnteredBy(base({ tokens: [viewer(7, 5)], lights: [l] })).has(l.id)).toBe(true); // 15 ft away, in its light
+    expect(lightsEnteredBy(base({ tokens: [viewer(7, 5)], lights: [l], walls: [wall(9, 0, 9, 10)] })).size).toBe(0);
   });
 });

@@ -123,7 +123,14 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   walls block via `clearLine`), magical darkness never lit; null when no lighting is set up (= old behaviour).
   `visibility`: clear = bright, dim within darkvision, anything within blindsight / magic sight; dim = dim without
   darkvision or darkness within darkvision; unseen = darkness / magical darkness otherwise. Players get the result
-  only: fog from `visible`, `PlayerScene.dimCells` drawn with a light veil. Lights/areas/senses never sent.
+  only: fog from `visible`, `PlayerScene.dimCells` drawn with a light veil. Light areas and senses never sent.
+- **Light sources on the players screen** (`PlayerScene.lights`, names stripped): a lit light is shown when a party
+  vision token has a clear line to it within its sight range, even across darkness (`lightsInSight`); an unlit one
+  only on a seen square. Its warm **glow** is drawn only once a party member has stood in its light
+  (`MapLight.entered`, set by `lightsEnteredBy` while a players screen is connected; "Hide glow again" on the light
+  card). Carried lights always glow around visible tokens.
+- **Has vision** = whose eyes reveal the fog (the party); its range is a hard cap on top of light (use Unlimited with
+  lighting). Senses only matter on vision tokens; carried lights light squares on any token.
 
 ### Split screen specifics
 - DM is the source of truth; the players window never reads IndexedDB and only draws the `PlayerScene` sent by
@@ -155,7 +162,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - `.github/workflows/pages.yml` – test, build, deploy on push to `main`.
 
 ## Testing approach
-- `npm test` (Vitest, ~129 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
+- `npm test` (Vitest, ~131 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
   (preinstalled Chromium; `NODE_PATH=$(npm root -g)`), driving `npx vite --port 5173`; two pages in one browser
   context test split screen (a test BroadcastChannel listener captures `scene` messages). Scratchpad scripts may
   be gone in a new session; recreate as needed. The test map was a generated 1000×700 PNG with a 70 px grid at
@@ -173,11 +180,11 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-06)
-- Not pushed yet (waiting for "push"): v1.34 (flyers keep absolute height, task #1) and v1.35 (lighting and darkness,
-  task #12). Both on the artifact. Everything up to v1.33 is pushed and deployed.
+- Not pushed yet (waiting for "push"): v1.34 (flyers keep absolute height, task #1), v1.35 (lighting and darkness,
+  task #12) and v1.36 (light sources and glow on the players screen, task #34). All on the artifact. Everything up to v1.33 is pushed and deployed.
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
-  add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #28 configuration tabs UI (added by the user).
+  add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #28 configuration tabs UI, #29 player privacy; ideas #30–33 added by the user.
 
 ## Backlog / ideas raised
 - Remote players (phase 2): PeerJS room code, players move their own tokens (DM authoritative), local cameras.

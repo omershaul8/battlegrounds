@@ -1,4 +1,4 @@
-import type { Cell, Camera, FogState, GridConfig, LightLevel, MapLight, Point, Ruler, RulerRule, Template, Token, View, Wall } from '../types';
+import type { Cell, Camera, FogState, GridConfig, LightLevel, LightSpec, MapLight, Point, Ruler, RulerRule, Template, Token, View, Wall } from '../types';
 import { imageToScreen } from './gridMath';
 import { gridToImage } from './snap';
 import { cubeSigns, handlePoint, templateDir } from './templates';
@@ -306,6 +306,31 @@ function drawLighting(ctx: CanvasRenderingContext2D, levels: Map<string, LightLe
   ctx.strokeStyle = 'rgba(168, 85, 247, 0.55)';
   ctx.lineWidth = 1;
   ctx.stroke(paths.magic);
+  ctx.restore();
+}
+
+/** Warm glow of a light on the players screen: strong over its bright radius, fading through its dim radius. */
+function drawGlow(ctx: CanvasRenderingContext2D, at: Point, l: LightSpec, toScreen: (p: Point) => Point, cs: number) {
+  const reach = l.bright + l.dim;
+  if (!reach) return;
+  const c = toScreen(at);
+  const r = (reach / 5) * cs;
+  const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r);
+  const b = l.bright / reach;
+  g.addColorStop(0, 'rgba(255, 196, 92, 0.26)');
+  g.addColorStop(Math.max(0.01, b), 'rgba(255, 186, 80, 0.16)');
+  g.addColorStop(1, 'rgba(255, 170, 60, 0)');
+  ctx.save();
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  if (l.preset === 'bullseye-lantern' && l.angle !== undefined) {
+    const a = (l.angle * Math.PI) / 180;
+    const half = Math.atan(0.5);
+    ctx.moveTo(c.x, c.y);
+    ctx.arc(c.x, c.y, r, a - half, a + half);
+    ctx.closePath();
+  } else ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 
@@ -641,10 +666,17 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
   }
 
   // Fog goes over the map, areas and trails but under tokens, so the DM can still see and move them.
+  // Players screen: the glow of carried lights, and of placed lights a party member has stood in. Under the fog,
+  // so it shows only where players can see.
+  if (opt.audience === 'players') {
+    for (const l of scene.lights ?? []) if (l.on && l.entered) drawGlow(ctx, { x: l.x + 0.5, y: l.y + 0.5 }, l, toScreen, cs);
+    for (const t of scene.tokens) if (t.light) drawGlow(ctx, { x: t.x + t.size / 2, y: t.y + t.size / 2 }, t.light, toScreen, cs);
+  }
   // Light (DM screen): tint under the fog, so fogged squares still show how dark they are.
   if (opt.audience === 'dm' && scene.lightLevels) drawLighting(ctx, scene.lightLevels, toScreen, cs);
   if (opt.showFog && scene.fog?.enabled) drawFog(ctx, scene.fog, opt, grid, toScreen, cs, scene.dimCells);
-  if (opt.audience === 'dm') for (const l of scene.lights ?? []) drawLightMarker(ctx, l, toScreen, cs, sel?.kind === 'light' && sel.id === l.id);
+  // Light sources over the fog: players see a burning light from afar (playerView decides which they get).
+  for (const l of scene.lights ?? []) drawLightMarker(ctx, l, toScreen, cs, sel?.kind === 'light' && sel.id === l.id);
   if (opt.audience === 'dm' && scene.walls?.length) drawWalls(ctx, scene.walls, toScreen, cs);
 
   // Tokens. Name and distance tags are drawn afterwards so neighbours never cover them.

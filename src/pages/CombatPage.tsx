@@ -6,7 +6,7 @@ import { coverFromWalls, COVER_LABEL } from '../lib/cover';
 import { setTokenElevation } from '../lib/scenario';
 import { newToken } from '../lib/scenario';
 import { exploreFog, visibility } from '../lib/vision';
-import { lightLevels } from '../lib/lighting';
+import { lightLevels, lightsEnteredBy } from '../lib/lighting';
 import { nextTurn, prevTurn, skipHidden } from '../lib/initiative';
 import InitiativePanel from '../components/combat/InitiativePanel';
 import PlayersPanel from '../components/combat/PlayersPanel';
@@ -155,6 +155,16 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     if (!scenario.tokens.some((t) => shown.has(t.id) && !t.discovered)) return;
     store.update((s) => ({ ...s, tokens: s.tokens.map((t) => (shown.has(t.id) && !t.discovered ? { ...t, discovered: true } : t)) }));
   }, [split, connected, playerScene, scenario.tokens, store]);
+
+  // A placed light's glow shows on the players screen once a party member has stood in its light
+  // (only counted while a players screen is open, like discovering creatures).
+  useEffect(() => {
+    if (!split || connected === 0 || !scenario.lights?.length) return;
+    const entered = lightsEnteredBy(scenario);
+    if (!entered.size) return;
+    store.update((s) => ({ ...s, lights: (s.lights ?? []).map((l) => (entered.has(l.id) ? { ...l, entered: true } : l)) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [split, connected, scenario.tokens, scenario.lights, scenario.walls, store]);
 
   // The fog tool only exists when someone else is watching.
   useEffect(() => {

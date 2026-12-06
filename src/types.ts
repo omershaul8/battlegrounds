@@ -60,6 +60,8 @@ export interface MapLight extends LightSpec {
   y: number;
   on: boolean;
   name?: string;
+  /** A party member has stood in its light: the players screen draws its glow from then on. */
+  entered?: boolean;
 }
 
 export type RulerRule = '5-5-5' | '5-10-5';

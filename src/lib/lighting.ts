@@ -1,7 +1,7 @@
 import type { Cell, LightLevel, LightSpec, MapLight, Point, Scenario, Token } from '../types';
 import { groundAt, tokenZ, creatureHeight } from './elevation';
 import { cellKey } from './fog';
-import { SAMPLES, TARGET_FT, clearLine, nearSegs, squaresFromFootprint, toSegs, type CellBounds } from './vision';
+import { SAMPLES, TARGET_FT, clearLine, nearSegs, squaresFromFootprint, toSegs, visionTokens, type CellBounds } from './vision';
 
 export interface LightPreset {
   id: string;
@@ -149,6 +149,61 @@ export function tokenLightLabel(t: Token): string {
   if (!t.light) return 'none';
   const p = presetById(t.light.preset);
   return `${p?.label ?? 'Custom light'} · ${lightRangeLabel(t.light)}`;
+}
+
+/**
+ * Lit map lights that some party member (a vision token) can see, near or far: a burning light is visible
+ * across darkness, so only walls and the token's own sight range matter.
+ */
+export function lightsInSight(s: Pick<Scenario, 'tokens' | 'lights' | 'walls' | 'elevation'>): Set<string> {
+  const out = new Set<string>();
+  const lights = (s.lights ?? []).filter((l) => l.on);
+  if (!lights.length) return out;
+  const segs = toSegs(s.walls);
+  const elev = s.elevation;
+  for (const t of visionTokens(s.tokens)) {
+    const eye = { x: t.x + t.size / 2, y: t.y + t.size / 2 };
+    const eyeZ = tokenZ(elev, t) + creatureHeight(t.size);
+    const range = t.vision?.rangeFt ?? null;
+    for (const l of lights) {
+      if (out.has(l.id)) continue;
+      if (range !== null && squaresFromFootprint(t, { x: l.x, y: l.y }) * 5 > range + 1e-9) continue;
+      const at = { x: l.x + 0.5, y: l.y + 0.5 };
+      if (clearLine(eye, eyeZ, at, groundAt(elev, { x: l.x, y: l.y }) + TARGET_FT, segs, elev)) out.add(l.id);
+    }
+  }
+  return out;
+}
+
+/**
+ * Lit map lights a party member stands in (its footprint within the light's reach, in the cone for a bullseye,
+ * with no wall between): the players screen may draw their glow from then on.
+ */
+export function lightsEnteredBy(s: Pick<Scenario, 'tokens' | 'lights' | 'walls' | 'elevation'>): Set<string> {
+  const out = new Set<string>();
+  const segs = toSegs(s.walls);
+  const elev = s.elevation;
+  const party = visionTokens(s.tokens);
+  for (const l of s.lights ?? []) {
+    if (!l.on || l.entered) continue;
+    const at = { x: l.x + 0.5, y: l.y + 0.5 };
+    const z = groundAt(elev, { x: l.x, y: l.y }) + TARGET_FT;
+    const cone = presetById(l.preset)?.cone ? l.angle ?? 0 : null;
+    const inside = party.some((t) => {
+      for (let dy = 0; dy < t.size; dy++) {
+        for (let dx = 0; dx < t.size; dx++) {
+          const c = { x: t.x + dx, y: t.y + dy };
+          const d = Math.hypot(c.x + 0.5 - at.x, c.y + 0.5 - at.y) * 5;
+          if (d > l.bright + l.dim + 1e-9) continue;
+          if (cone !== null && d > 0 && !inCone(at, cone, c)) continue;
+          if (d === 0 || clearLine(at, z, { x: c.x + 0.5, y: c.y + 0.5 }, groundAt(elev, c) + TARGET_FT, segs, elev)) return true;
+        }
+      }
+      return false;
+    });
+    if (inside) out.add(l.id);
+  }
+  return out;
 }
 
 export type { MapLight };
