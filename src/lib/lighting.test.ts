@@ -130,3 +130,16 @@ describe('light sources on the players screen', () => {
     expect(lightsEnteredBy(base({ tokens: [viewer(7, 5)], lights: [l], walls: [wall(9, 0, 9, 10)] })).size).toBe(0);
   });
 });
+
+describe('memory of dark squares', () => {
+  it('dark squares go back to black once no one sees them; lit ones stay explored', () => {
+    const hero = viewer(0, 5, { light: specFromPreset('torch') });
+    const fog = { enabled: true, revealed: [] as string[], vision: true, explored: ['15,5', '3,3'] };
+    const s = base({ ambientLight: 'dark', fog, tokens: [hero], lightAreas: { '3,3': 'bright' } });
+    const levels = lightLevels(s, B);
+    const v = visibility(s, B, levels);
+    const p = toPlayerScene(s, { ruler: null, camera: null, visible: v.visible, dim: v.dim, levels });
+    expect(p.fog.explored).toEqual(['3,3']);
+    expect(p.fog.revealed.includes('15,5')).toBe(false);
+  });
+});

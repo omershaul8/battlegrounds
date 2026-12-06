@@ -235,7 +235,7 @@ export default function CombatCanvas(props: Props) {
 
   useEffect(() => {
     const canvas = canvasRef.current!;
-    const fog = scenario.fog ? effectiveFog(scenario.fog, visible) : undefined;
+    const fog = scenario.fog ? effectiveFog(scenario.fog, visible, levels) : undefined;
     drawScene(canvas, { ...scenario, fog, ruler, activeToken: scenario.combat?.turn ?? null, showElevation: showElevation || tool === 'elevation', reach, lightLevels: levels }, {
       image,
       view,

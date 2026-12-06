@@ -157,13 +157,19 @@ export function visibleCells(s: Pick<Scenario, 'tokens' | 'walls' | 'elevation'>
 
 /**
  * Fog as drawn and sent to players: `revealed` becomes everything visible now (seen by tokens or
- * revealed by the DM) and `explored` everything seen before.
+ * revealed by the DM) and `explored` everything seen before that is not in darkness (with light `levels`).
  */
-export function effectiveFog(fog: FogState, visible: Set<string> | null): FogState {
+export function effectiveFog(fog: FogState, visible: Set<string> | null, levels: Map<string, LightLevel> | null = null): FogState {
   if (!fog.enabled || !fog.vision || !visible) return fog;
   const now = new Set(fog.revealed);
   visible.forEach((k) => now.add(k));
-  return { enabled: true, vision: true, revealed: [...now], explored: fog.explored ?? [] };
+  // Squares in darkness go back to black once no one sees them: nothing there can be made out from memory.
+  // They stay in the record, so they show as explored again if they are lit later.
+  const explored = levels ? (fog.explored ?? []).filter((k) => {
+    const l = levels.get(k);
+    return l !== 'dark' && l !== 'magic';
+  }) : fog.explored ?? [];
+  return { enabled: true, vision: true, revealed: [...now], explored };
 }
 
 /** Add newly seen squares to `explored`. Returns the same object when nothing is new. */

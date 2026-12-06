@@ -1,4 +1,4 @@
-import { DEFAULT_PLAYERS, type MapLight, type Camera, type FogState, type GridConfig, type RulerRule, type Ruler, type Scenario, type Template, type Token } from '../types';
+import { DEFAULT_PLAYERS, type LightLevel, type MapLight, type Camera, type FogState, type GridConfig, type RulerRule, type Ruler, type Scenario, type Template, type Token } from '../types';
 import { NO_FOG, tokenUnderFog } from './fog';
 import { effectiveFog } from './vision';
 import { lightsInSight } from './lighting';
@@ -67,10 +67,10 @@ function publicToken(t: Token, shareTrails: boolean): Token {
  */
 export function toPlayerScene(
   s: Scenario,
-  ui: { ruler: Ruler | null; camera: Camera | null; visible?: Set<string> | null; focus?: string | null; reach?: MovementReach | null; dim?: Set<string> | null },
+  ui: { ruler: Ruler | null; camera: Camera | null; visible?: Set<string> | null; focus?: string | null; reach?: MovementReach | null; dim?: Set<string> | null; levels?: Map<string, LightLevel> | null },
 ): PlayerScene {
   const players = { ...DEFAULT_PLAYERS, ...s.players };
-  const fog = effectiveFog(s.fog ?? NO_FOG, ui.visible ?? null);
+  const fog = effectiveFog(s.fog ?? NO_FOG, ui.visible ?? null, ui.levels ?? null);
   const revealed = new Set(fog.revealed);
   const shown = (t: Token) => {
     if (t.hidden) return false;

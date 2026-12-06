@@ -129,6 +129,9 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   only on a seen square. Its warm **glow** is drawn only once a party member has stood in its light
   (`MapLight.entered`, set by `lightsEnteredBy` while a players screen is connected; "Hide glow again" on the light
   card). Carried lights always glow around visible tokens.
+- **Dark squares aren't remembered**: explored squares whose light level is dark / magical darkness show as unknown
+  (black) on the players screen once no one sees them (`effectiveFog(fog, visible, levels)`); they stay in
+  `fog.explored`, so they show as explored again if lit later. Lit explored squares keep the grey veil.
 - **Has vision** = whose eyes reveal the fog (the party); its range is a hard cap on top of light (use Unlimited with
   lighting). Senses only matter on vision tokens; carried lights light squares on any token.
 
@@ -162,7 +165,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - `.github/workflows/pages.yml` – test, build, deploy on push to `main`.
 
 ## Testing approach
-- `npm test` (Vitest, ~131 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
+- `npm test` (Vitest, ~132 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
   (preinstalled Chromium; `NODE_PATH=$(npm root -g)`), driving `npx vite --port 5173`; two pages in one browser
   context test split screen (a test BroadcastChannel listener captures `scene` messages). Scratchpad scripts may
   be gone in a new session; recreate as needed. The test map was a generated 1000×700 PNG with a 70 px grid at
@@ -181,7 +184,8 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 
 ## Current state (2026-12-06)
 - Not pushed yet (waiting for "push"): v1.34 (flyers keep absolute height, task #1), v1.35 (lighting and darkness,
-  task #12) and v1.36 (light sources and glow on the players screen, task #34). All on the artifact. Everything up to v1.33 is pushed and deployed.
+  task #12), v1.36 (light sources and glow on the players screen, task #34) and v1.37 (dark squares not
+  remembered, task #35). All on the artifact. Everything up to v1.33 is pushed and deployed.
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
   add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #28 configuration tabs UI, #29 player privacy; ideas #30–33 added by the user.
