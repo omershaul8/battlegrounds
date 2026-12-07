@@ -1,8 +1,8 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_DIAGONAL_LIMIT, type MapLight, type RulerRule, type Scenario, type Template, type TemplateKind, type Token, type TokenSize } from '../../types';
+import { DEFAULT_DIAGONAL_LIMIT, type CreatureSize, type MapLight, type RulerRule, type Scenario, type Template, type TemplateKind, type Token, type TokenSide } from '../../types';
 import type { Selection, TemplateDraft, Tool } from './CombatCanvas';
 import type { ScenarioStore } from '../../hooks/useScenario';
-import { SIZE_NAMES, TEMPLATE_NAMES, freeSpotNear, newToken, resetTrail, setTokenElevation, tokensInCells } from '../../lib/scenario';
+import { TEMPLATE_NAMES, freeSpotNear, newToken, resetTrail, setTokenElevation, tokensInCells } from '../../lib/scenario';
 import { snap5, tokenGround } from '../../lib/elevation';
 import { countDiagonals, pathDistanceFt } from '../../lib/distance';
 import { cellsInTemplate } from '../../lib/templates';
@@ -16,14 +16,9 @@ import { effectiveSpeed } from '../../lib/reach';
 import AreaEffectsEditor from './AreaEffectsEditor';
 import LightCard, { LightPicker } from './LightCard';
 
-export const PALETTE = [
-  { color: '#2f6fed', name: 'Party' },
-  { color: '#2fa84f', name: 'Ally' },
-  { color: '#d93a3a', name: 'Enemy' },
-  { color: '#e0a526', name: 'Neutral' },
-  { color: '#8e4fd6', name: 'Summon' },
-  { color: '#6b7280', name: 'Object' },
-];
+import { CREATURE_SIZES, PALETTE, SIDE_NAMES, sideOf, sizeOf, squaresFor } from '../../lib/creatures';
+
+export { PALETTE };
 
 export const AREA_COLORS = ['#ff7a1a', '#3fa7ff', '#a855f7', '#22c55e', '#f43f5e'];
 
@@ -77,7 +72,7 @@ export default function CombatSidebar(p: Props) {
   const { scenario, store, tool, selection, onSelect, draft, onDraft } = p;
   const [name, setName] = useState('');
   const [color, setColor] = useState(PALETTE[0].color);
-  const [size, setSize] = useState<TokenSize>(1);
+  const [size, setSize] = useState<CreatureSize>('medium');
   const [icon, setIcon] = useState<string | undefined>(undefined);
   const portraitInput = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
@@ -109,8 +104,11 @@ export default function CombatSidebar(p: Props) {
     const base = getIcon(icon)?.label.split(' / ')[0] ?? PALETTE.find((x) => x.color === color)?.name ?? 'Token';
     const count = scenario.tokens.filter((t) => t.name === base || t.name.startsWith(`${base} `)).length + 1;
     const auto = !name.trim();
-    const spot = freeSpotNear(scenario.tokens, p.centerCell(), size);
-    const t = newToken({ name: auto ? `${base} ${count}` : name.trim(), color, size, x: spot.x, y: spot.y, icon });
+    const squares = squaresFor(size);
+    const spot = freeSpotNear(scenario.tokens, p.centerCell(), squares);
+    const t = newToken({ name: auto ? `${base} ${count}` : name.trim(), color, size: squares, x: spot.x, y: spot.y, icon });
+    t.creatureSize = size;
+    t.side = PALETTE.find((x) => x.color === color)?.side ?? 'neutral';
     // Party tokens see by default (used when fog follows token vision).
     if (color === PALETTE[0].color) {
       t.party = true;
@@ -179,8 +177,8 @@ export default function CombatSidebar(p: Props) {
           </div>
           <IconPicker id="new-token-icon" value={icon} color={color} onChange={setIcon} />
           <div className="row">
-            <select id="new-token-size" aria-label="New token size" value={size} onChange={(e) => setSize(Number(e.target.value) as TokenSize)}>
-              {([1, 2, 3, 4] as TokenSize[]).map((n) => <option key={n} value={n}>{SIZE_NAMES[n]}</option>)}
+            <select id="new-token-size" aria-label="New token size" value={size} onChange={(e) => setSize(e.target.value as CreatureSize)}>
+              {CREATURE_SIZES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
             </select>
             <button type="submit" className="primary">Add</button>
           </div>
@@ -199,6 +197,17 @@ export default function CombatSidebar(p: Props) {
             </label>
             <label>Color
               <input id="token-color" type="color" value={token.color} onChange={(e) => changeToken({ color: e.target.value })} />
+            </label>
+            <label>Side
+              <select id="token-side" value={sideOf(token)} title="Who can move through whom: allies pass each other, enemies block"
+                onChange={(e) => {
+                  const side = e.target.value as TokenSide;
+                  // A token still in its side's palette colour follows the new side's colour.
+                  const swatch = PALETTE.find((x) => x.color === token.color);
+                  changeToken({ side, ...(swatch ? { color: PALETTE.find((x) => x.side === side)!.color } : {}) });
+                }}>
+                {(Object.keys(SIDE_NAMES) as TokenSide[]).map((k) => <option key={k} value={k}>{SIDE_NAMES[k]}</option>)}
+              </select>
             </label>
           </div>
           {p.split && (
@@ -249,9 +258,14 @@ export default function CombatSidebar(p: Props) {
             Party member (player character)
           </label>
           <label>Size
-            <select id="token-size" value={token.size} onChange={(e) => changeToken({ size: Number(e.target.value) as TokenSize })}>
-              {([1, 2, 3, 4] as TokenSize[]).map((n) => <option key={n} value={n}>{SIZE_NAMES[n]}</option>)}
+            <select id="token-size" value={sizeOf(token)}
+              onChange={(e) => { const c = e.target.value as CreatureSize; changeToken({ creatureSize: c, size: squaresFor(c) }); }}>
+              {CREATURE_SIZES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
             </select>
+          </label>
+          <label className="check" title="Halfling Nimbleness and similar features">
+            <input id="token-nimble" type="checkbox" checked={!!token.nimble} onChange={(e) => changeToken({ nimble: e.target.checked || undefined })} />
+            Can move through larger creatures
           </label>
           <div className="field">
             <span>{absolute ? 'Height (absolute)' : 'Height above the ground'}</span>
@@ -481,6 +495,35 @@ export default function CombatSidebar(p: Props) {
           Walls and closed doors block movement
         </label>
         <p className="hint">Low walls can be climbed over (up to 5 ft above a creature's feet, at climbing cost) or flown over.</p>
+        <label className="check">
+          <input id="creatures-block" type="checkbox" checked={scenario.creaturesBlock !== false}
+            onChange={(e) => store.update((s) => ({ ...s, creaturesBlock: e.target.checked ? undefined : false }))} />
+          Other creatures block movement
+        </label>
+        {scenario.creaturesBlock !== false && (
+          <>
+            <div className="seg" role="radiogroup" aria-label="Rules for moving through creatures">
+              {(['2014', '2024'] as const).map((r) => (
+                <button key={r} type="button" role="radio" id={`creature-rules-${r}`} aria-checked={(scenario.creatureRules ?? '2014') === r}
+                  className={(scenario.creatureRules ?? '2014') === r ? 'active' : ''}
+                  onClick={() => store.update((s) => ({ ...s, creatureRules: r === '2014' ? undefined : r }))}>
+                  {r} rules
+                </button>
+              ))}
+            </div>
+            <label className="check">
+              <input id="end-in-occupied" type="checkbox" checked={!!scenario.endInOccupied}
+                onChange={(e) => store.update((s) => ({ ...s, endInOccupied: e.target.checked || undefined }))} />
+              Creatures can end a move in another creature's space
+            </label>
+            <p className="hint">
+              {(scenario.creatureRules ?? '2014') === '2014'
+                ? "2014: pass through non-hostile creatures, or hostile ones two or more sizes larger or smaller; every other creature's space costs double."
+                : "2024: pass through allies, Tiny or Incapacitated creatures, or ones two or more sizes larger or smaller; spaces cost double unless the creature is Tiny or an ally."}
+              {' '}Downed creatures (dead, unconscious, stunned…) never block, objects always do, and flyers pass over creatures below them.
+            </p>
+          </>
+        )}
       </section>
 
       <section>

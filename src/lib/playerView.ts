@@ -65,6 +65,17 @@ function publicToken(t: Token, shareTrails: boolean): Token {
  * `visible` is what vision tokens see right now (from visibleCells); pass null when vision is off.
  * With vision, other tokens are shown only while seen, and explored squares are sent for dimming.
  */
+/** The tokens the players screen shows: not hidden by the DM, and not under fog (the party always sees itself). */
+export function tokensPlayersSee(s: Scenario, visible: Set<string> | null, levels: Map<string, LightLevel> | null): Token[] {
+  const fog = effectiveFog(s.fog ?? NO_FOG, visible, levels);
+  const revealed = new Set(fog.revealed);
+  return s.tokens.filter((t) => {
+    if (t.hidden) return false;
+    if (fog.enabled && fog.vision && t.vision?.on) return true;
+    return !tokenUnderFog(t, fog, revealed);
+  });
+}
+
 export function toPlayerScene(
   s: Scenario,
   ui: { ruler: Ruler | null; camera: Camera | null; visible?: Set<string> | null; focus?: string | null; reach?: MovementReach | null; dim?: Set<string> | null; levels?: Map<string, LightLevel> | null },
@@ -72,12 +83,7 @@ export function toPlayerScene(
   const players = { ...DEFAULT_PLAYERS, ...s.players };
   const fog = effectiveFog(s.fog ?? NO_FOG, ui.visible ?? null, ui.levels ?? null);
   const revealed = new Set(fog.revealed);
-  const shown = (t: Token) => {
-    if (t.hidden) return false;
-    if (fog.enabled && fog.vision && t.vision?.on) return true; // the party always sees itself
-    return !tokenUnderFog(t, fog, revealed);
-  };
-  const tokens = s.tokens.filter(shown).map((t) => publicToken(t, players.shareTrails));
+  const tokens = tokensPlayersSee(s, ui.visible ?? null, ui.levels ?? null).map((t) => publicToken(t, players.shareTrails));
   const focus = ui.focus ? tokens.find((t) => t.id === ui.focus && t.conditions?.length) : undefined;
   // Turn order: creatures hidden by the DM are left out. Creatures players have seen at some point
   // (on screen now, or discovered earlier) show by name; ones never seen show as "???".
@@ -119,7 +125,10 @@ export function toPlayerScene(
   // Movement range of the creature whose turn it is: only when players can see it, and only over seen squares.
   let reach: MovementReach | undefined;
   if (ui.reach && players.showReach !== false && tokens.some((t) => t.id === ui.reach!.tokenId)) {
-    reach = fog.enabled ? { ...ui.reach, cells: ui.reach.cells.filter((k) => revealed.has(k)) } : ui.reach;
+    // The range players get treats only creatures they can see as obstacles, so it doesn't give hidden ones away.
+    const { playerCells, ...r } = ui.reach;
+    const cells = playerCells ?? r.cells;
+    reach = { ...r, cells: fog.enabled ? cells.filter((k) => revealed.has(k)) : cells };
   }
   // Light sources: a burning light is seen from afar (line of sight from a party member, within its sight range);
   // an unlit one only on a square players see. Without token vision, players see every light the fog doesn't hide.

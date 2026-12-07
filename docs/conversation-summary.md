@@ -36,7 +36,7 @@ Upload PNG/JPG/WebP (or open a scenario JSON); align a 5 ft grid: square size, o
 calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image pixels; tokens etc. in grid cells.
 
 ### Combat (page 2)
-- **Tokens**: name, side colour (Party blue `#2f6fed`, Ally, Enemy, Neutral, Summon, Object), size 1–4 squares,
+- **Tokens**: name, side colour (Party blue `#2f6fed`, Ally, Enemy, Neutral, Summon, Object) + Side select, size category,
   label, picture, or one of 83 creature/object silhouettes (groups Humanoids, Beasts, Mythical, Monsters, Objects;
   searchable picker). Auto names "Goblin 1/2" with number badges when there are two or more. Duplicate keeps
   all settings. **Party member** checkbox (explicit `party` flag; older tokens fall back to Party colour).
@@ -56,10 +56,24 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   with a speed shows a green dashed range of every square it can still reach (speed − feet moved this turn), plus a
   "moved / speed ft" tag. Dijkstra in `src/lib/reach.ts` (`reachableCells`, binary heap) uses the same costs as
   dragging: diagonal rule + per-turn limit (and 5-10-5 parity), walls/doors (`stepRule`, low walls climbed or flown
-  over), ground heights + climbing cost, difficult terrain, map bounds; other creatures are not obstacles.
+  over), ground heights + climbing cost, difficult terrain, map bounds, other creatures (below).
   Speed-reduction notes of areas it stands in apply (`applySpeedNote`: "halved", "−10 ft", "0"). Players see it
   (only over seen squares, only if the creature is visible; toggle "Show the movement range on each turn",
   `PlayersSettings.showReach`).
+- **Other creatures as obstacles** (`src/lib/creatures.ts`, `creatureRule` / `creatureRuleFor`, composed with walls via
+  `combineSteps` / `combineDifficult`; used by token drag in `CombatCanvas` and by `reachableCells`): token **Side**
+  (`Token.side`: party/ally/enemy/neutral/summon/object; absent = from palette colour, custom colour = neutral; the
+  colour swatches set it) and **Size category** (`Token.creatureSize` Tiny…Gargantuan; Tiny/Small/Medium = 1 square;
+  absent = from squares). Teams: party+ally+summon vs enemy; neutral hostile to no one. Settings under Measuring:
+  "Other creatures block movement" (`Scenario.creaturesBlock`, absent = on), **2014 | 2024 rules**
+  (`creatureRules`, absent = 2014), "Creatures can end a move in another creature's space" (`endInOccupied`, absent =
+  no: the drag goes back along the trail to the last free square, `trimToEndable`; the range doesn't offer occupied
+  squares). 2014: pass non-hostile, or hostile 2+ sizes apart; every creature space difficult. 2024: pass ally (same
+  team or same side), Tiny, Incapacitated, or 2+ sizes apart; difficult unless Tiny or ally. Extras: downed (dead,
+  unconscious, paralyzed, petrified, stunned, incapacitated) never block; dead ones can be stood on; "Can move through
+  larger creatures" (`Token.nimble`); objects always block; creatures only count when heights overlap (flyers pass
+  over). Players' range is computed with only the creatures they can see (`MovementReach.playerCells`, stripped in
+  `toPlayerScene`; `tokensPlayersSee`). Tests in `creatures.test.ts`.
 - **Conditions**: 15 standard 5e + exhaustion levels 1–6 + extras (Concentrating, Bloodied, Dead, Hidden, Blessed,
   Hasted, Burning) + custom; icon badges on the rim, popup with names on hover/select; optional **rounds**
   duration ("Poisoned · 2 rds") that counts down at the start of that creature's turns.
@@ -165,7 +179,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - `.github/workflows/pages.yml` – test, build, deploy on push to `main`.
 
 ## Testing approach
-- `npm test` (Vitest, ~132 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
+- `npm test` (Vitest, ~147 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
   (preinstalled Chromium; `NODE_PATH=$(npm root -g)`), driving `npx vite --port 5173`; two pages in one browser
   context test split screen (a test BroadcastChannel listener captures `scene` messages). Scratchpad scripts may
   be gone in a new session; recreate as needed. The test map was a generated 1000×700 PNG with a 70 px grid at
@@ -183,9 +197,8 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-06)
-- Everything up to v1.38 is pushed and deployed: v1.34 (flyers keep absolute height, task #1), v1.35 (lighting
-  and darkness, task #12), v1.36 (light sources and glow on the players screen, task #34), v1.37 (dark squares not
-  remembered, task #35), v1.38 (this summary).
+- Everything up to v1.38 is pushed and deployed. Not pushed yet (waiting for "push"): v1.39 (other creatures as
+  movement obstacles, task #4). On the artifact.
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
   add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #28 configuration tabs UI, #29 player privacy; ideas #30–33 added by the user.
@@ -196,5 +209,6 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   cast as areas, colours of light, dim-light Perception reminders.
 - Elevation follow-ups not built: spell areas in 3D, terrain itself blocking sight (use walls on cliff edges),
   difficult terrain, falling automation, creatures as cover obstacles.
-- Movement range follow-ups: Dash (double), other creatures as obstacles, separate fly/climb/swim speeds.
+- Movement range follow-ups: Dash (double), separate fly/climb/swim speeds. Creature follow-ups: squeezing into a
+  smaller space, shoving/grapple automation, a warning marker when a creature ends in an occupied space.
 - Artifact: optional `downloads` capability for Save file.

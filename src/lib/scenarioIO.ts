@@ -42,6 +42,9 @@ export function exportScenario(s: Scenario, mapDataUrl: string): string {
     players: s.players,
     walls: s.walls,
     blockMovement: s.blockMovement,
+    creaturesBlock: s.creaturesBlock,
+    creatureRules: s.creatureRules,
+    endInOccupied: s.endInOccupied,
     combat: s.combat,
     elevation: s.elevation,
     climbCost: s.climbCost,
@@ -83,6 +86,9 @@ export function parseScenario(text: string): Scenario {
           }
         : undefined,
     blockMovement: d.blockMovement === false ? false : undefined,
+    creaturesBlock: d.creaturesBlock === false ? false : undefined,
+    creatureRules: d.creatureRules === '2024' ? '2024' : undefined,
+    endInOccupied: d.endInOccupied === true ? true : undefined,
     combat:
       d.combat && Array.isArray(d.combat.order)
         ? {

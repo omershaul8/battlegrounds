@@ -3,6 +3,7 @@ import { areasAt, difficultAt, difficultCells } from './areaEffects';
 import { countDiagonals, climbExtraFt, pathDistanceFt } from './distance';
 import { stepRule } from './walls';
 import { tokenZAt } from './scenario';
+import { combineDifficult, combineSteps, creatureRuleFor } from './creatures';
 
 /**
  * A speed-reduction note applied to a speed: "halved" / "half" → half, "−10 ft" / "-10" → minus,
@@ -39,8 +40,8 @@ const NEIGHBOURS: Cell[] = [
 /**
  * Squares (top-left positions) the creature can still reach with `budgetFt` of movement, with the cheapest
  * cost to each. Uses the same rules as dragging the token: the diagonal rule and per-turn diagonal limit,
- * walls and doors (low walls climbed or flown over), ground heights and climbing cost, and difficult terrain.
- * Other creatures are not treated as obstacles.
+ * walls and doors (low walls climbed or flown over), ground heights and climbing cost, difficult terrain, and other
+ * creatures (see creatureRule: passed or blocked, their spaces difficult; squares it may not end on are left out).
  */
 export function reachableCells(
   s: Scenario,
@@ -48,13 +49,16 @@ export function reachableCells(
   budgetFt: number,
   /** Squares the map covers (inclusive); the creature's whole footprint must stay inside. */
   bounds?: { x0: number; y0: number; x1: number; y1: number },
+  /** Tokens that count as obstacles (default: all the others), e.g. only those the players can see. */
+  others?: Token[],
 ): Map<string, number> {
   const out = new Map<string, number>();
   if (budgetFt < 0) return out;
   const elev = s.elevation;
   const zAt = tokenZAt(elev, t);
-  const canStep = s.blockMovement !== false ? stepRule(s.walls, t, elev, zAt) : undefined;
-  const isDifficult = difficultAt(difficultCells(s.templates), t.size);
+  const creatures = creatureRuleFor(s, t, zAt, others);
+  const canStep = combineSteps(s.blockMovement !== false ? stepRule(s.walls, t, elev, zAt) : undefined, creatures);
+  const isDifficult = combineDifficult(difficultAt(difficultCells(s.templates), t.size), creatures?.isDifficult);
   const walking = !t.elevation;
   const charge = s.climbCost !== false && !t.climbSpeed;
   const limit = s.diagonalLimit;
@@ -74,7 +78,9 @@ export function reachableCells(
     const cur = queue.pop()!;
     if ((best.get(keyOf(cur.x, cur.y, cur.d, cur.p)) ?? Infinity) < cur.cost) continue;
     const ck = `${cur.x},${cur.y}`;
-    if (!out.has(ck) || out.get(ck)! > cur.cost) out.set(ck, cur.cost);
+    // Squares it may only pass through (another creature's space) are not offered as places to stop.
+    const stop = !creatures || s.endInOccupied || cur.cost === 0 || creatures.canEnd(cur);
+    if (stop && (!out.has(ck) || out.get(ck)! > cur.cost)) out.set(ck, cur.cost);
     const from = { x: cur.x, y: cur.y };
     const z0 = zAt(from);
     for (const n of NEIGHBOURS) {

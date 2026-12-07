@@ -48,6 +48,8 @@ export interface MovementReach {
   cells: string[];
   movedFt: number;
   speedFt: number;
+  /** DM-only: the squares when only creatures the players can see count as obstacles (stripped before sending). */
+  playerCells?: string[];
 }
 
 export type SceneSelection = { kind: 'token'; id: string } | { kind: 'template'; id: string } | { kind: 'light'; id: string } | null;

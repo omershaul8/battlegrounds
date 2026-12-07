@@ -189,13 +189,6 @@ export function freeSpotNear(tokens: Token[], c: Cell, size: number): Cell {
   return c;
 }
 
-export const SIZE_NAMES: Record<TokenSize, string> = {
-  1: 'Medium or smaller',
-  2: 'Large',
-  3: 'Huge',
-  4: 'Gargantuan',
-};
-
 export const TEMPLATE_NAMES: Record<Template['kind'], string> = {
   circle: 'Sphere / circle (radius)',
   cone: 'Cone (length)',

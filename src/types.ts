@@ -69,6 +69,12 @@ export type RulerRule = '5-5-5' | '5-10-5';
 /** Footprint in squares: 1 = Tiny/Small/Medium, 2 = Large, 3 = Huge, 4 = Gargantuan. */
 export type TokenSize = 1 | 2 | 3 | 4;
 
+/** 5e size category. Tiny, Small and Medium take one square. */
+export type CreatureSize = 'tiny' | 'small' | 'medium' | 'large' | 'huge' | 'gargantuan';
+
+/** Whose side a token is on: decides who can move through whom. */
+export type TokenSide = 'party' | 'ally' | 'enemy' | 'neutral' | 'summon' | 'object';
+
 export interface Token {
   id: string;
   name: string;
@@ -106,6 +112,12 @@ export interface Token {
   /** Special senses, ranges in feet. magicSight = Devil's Sight / Truesight (sees in magical darkness). */
   senses?: { darkvision?: number; blindsight?: number; magicSight?: number };
   size: TokenSize;
+  /** Size category; absent = from `size` (1 Medium, 2 Large, 3 Huge, 4 Gargantuan). */
+  creatureSize?: CreatureSize;
+  /** Side; absent = from the colour (palette colours), else neutral. */
+  side?: TokenSide;
+  /** Can move through the space of any creature larger than itself (Halfling Nimbleness and the like). */
+  nimble?: boolean;
   /** Top-left square of the footprint. */
   x: number;
   y: number;
@@ -202,6 +214,12 @@ export interface Scenario {
   elevationMode?: 'absolute' | 'relative';
   /** Walls and closed doors stop tokens being dragged through them (split/remote mode). Absent means on. */
   blockMovement?: boolean;
+  /** Other creatures stop or slow movement (dragging and the movement range). Absent means on. */
+  creaturesBlock?: boolean;
+  /** Which rules for moving through creatures' spaces. Absent = 2014. */
+  creatureRules?: '2014' | '2024';
+  /** A creature may end its move in another creature's space. Absent = no (the rules). */
+  endInOccupied?: boolean;
   /** Initiative order while a combat is running. Absent = no combat. */
   combat?: Combat;
   /** What the players screen shows. Absent means DEFAULT_PLAYERS. */

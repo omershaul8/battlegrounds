@@ -1,3 +1,4 @@
+import { combineDifficult, combineSteps, creatureRuleFor, trimToEndable } from '../../lib/creatures';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Camera, Cell, LightLevel, MapLight, Point, Ruler, Scenario, Template, Token, View, Wall } from '../../types';
 import { screenToImage, imageToScreen } from '../../lib/gridMath';
@@ -607,8 +608,12 @@ export default function CombatCanvas(props: Props) {
           mapToken(s, d.id, (t) => {
             // Walls and closed doors stop the token unless the DM turned that off; low walls can be climbed or flown over.
             const zAt = s.elevation ? tokenZAt(s.elevation, t) : undefined;
-            const rule = s.blockMovement !== false ? stepRule(s.walls, t, s.elevation, zAt) : undefined;
-            const moved = moveToken(t, x, y, s.diagonalLimit, rule, zAt, difficultAt(difficult, t.size));
+            // Other creatures block or slow it (see creatureRule) unless the DM turned that off.
+            const creatures = creatureRuleFor(s, t, zAt);
+            const rule = combineSteps(s.blockMovement !== false ? stepRule(s.walls, t, s.elevation, zAt) : undefined, creatures);
+            let moved = moveToken(t, x, y, s.diagonalLimit, rule, zAt, combineDifficult(difficultAt(difficult, t.size), creatures?.isDifficult));
+            // It can't stop in another creature's space (unless the DM allows it): it stays on the last free square.
+            if (creatures && !s.endInOccupied && moved !== t) moved = trimToEndable(moved, creatures.canEnd);
             // Flying creatures keep their absolute height over terrain.
             return zAt && moved !== t ? keepAbsoluteHeight(moved, zAt, s.elevation) : moved;
           }),

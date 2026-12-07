@@ -26,6 +26,7 @@ import { DEFAULT_PLAYERS, type Camera, type Scenario, type Template } from '../t
 import { areasAt, difficultCells } from '../lib/areaEffects';
 import { effectiveSpeed, movedFt, reachableCells, reachFootprint } from '../lib/reach';
 import type { MovementReach } from '../lib/renderScene';
+import { tokensPlayersSee } from '../lib/playerView';
 import { blobToDataUrl, exportScenario } from '../lib/scenarioIO';
 
 interface Props {
@@ -138,9 +139,17 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     if (!t || speed === null) return null;
     const moved = movedFt(scenario, t);
     const cells = reachableCells(scenario, t, speed - moved, bounds);
-    return { tokenId: t.id, cells: [...reachFootprint(cells, t.size)], movedFt: moved, speedFt: speed };
+    const out: MovementReach = { tokenId: t.id, cells: [...reachFootprint(cells, t.size)], movedFt: moved, speedFt: speed };
+    // Players' copy: creatures they can't see must not bend the range (that would give them away).
+    if (split && scenario.creaturesBlock !== false) {
+      const seen = tokensPlayersSee(scenario, visible, levels);
+      if (scenario.tokens.some((o) => o.id !== t.id && !seen.includes(o))) {
+        out.playerCells = [...reachFootprint(reachableCells(scenario, t, speed - moved, bounds, seen), t.size)];
+      }
+    }
+    return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scenario.combat?.turn, scenario.tokens, scenario.templates, scenario.walls, scenario.elevation, scenario.rulerRule, scenario.diagonalLimit, scenario.climbCost, scenario.blockMovement, bounds]);
+  }, [scenario.combat?.turn, scenario.tokens, scenario.templates, scenario.walls, scenario.elevation, scenario.rulerRule, scenario.diagonalLimit, scenario.climbCost, scenario.blockMovement, scenario.creaturesBlock, scenario.creatureRules, scenario.endInOccupied, scenario.fog, bounds, split, visible, levels]);
 
   // The conditions popup follows what the DM is pointing at, or else the selected token.
   const [dmHover, setDmHover] = useState<string | null>(null);
