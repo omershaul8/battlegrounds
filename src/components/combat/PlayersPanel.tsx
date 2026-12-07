@@ -3,10 +3,9 @@ import { DEFAULT_PLAYERS } from '../../types';
 import type { ScenarioStore } from '../../hooks/useScenario';
 import { NO_FOG, coverAll, revealAll } from '../../lib/fog';
 
-interface Props {
+interface StripProps {
   scenario: Scenario;
   store: ScenarioStore;
-  image: HTMLImageElement;
   connected: number;
   unsupported: boolean;
   pinned: Camera | null;
@@ -14,55 +13,71 @@ interface Props {
   onShowWholeMap: () => void;
 }
 
-export default function PlayersPanel({ scenario, store, image, connected, unsupported, pinned, onShowView, onShowWholeMap }: Props) {
+const setPlayersIn = (store: ScenarioStore) => (patch: Partial<typeof DEFAULT_PLAYERS>) =>
+  store.update((s) => ({ ...s, players: { ...DEFAULT_PLAYERS, ...s.players, ...patch } }));
+
+/** Sidebar: the players screen at a glance (connection, open it, whose view it follows). */
+export function PlayersStrip({ scenario, store, connected, unsupported, pinned, onShowView, onShowWholeMap }: StripProps) {
+  const players = { ...DEFAULT_PLAYERS, ...scenario.players };
+  const setPlayers = setPlayersIn(store);
+  return (
+    <section className="players-strip" aria-label="Players screen">
+      <div className="strip-row">
+        {unsupported ? (
+          <span className="conn" role="status">This browser can't link two windows</span>
+        ) : (
+          <span className={`conn${connected ? ' on' : ''}`} role="status" title="Players screen">
+            <span className="dot" aria-hidden="true" />
+            {connected ? `Connected (${connected})` : 'No players screen'}
+          </span>
+        )}
+        <a className="button small" href="#players" target="_blank" rel="noopener" title="Open the players screen in a new window">Open</a>
+        <label className="check" title="The players screen shows what you're looking at">
+          <input id="players-follow" type="checkbox" checked={players.followDm} onChange={(e) => setPlayers({ followDm: e.target.checked })} />
+          Follow me
+        </label>
+      </div>
+      {!players.followDm && (
+        <div className="row">
+          <button className="small" onClick={onShowView}>Show players this view</button>
+          <button className="small" onClick={onShowWholeMap} disabled={!pinned}>Whole map</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+interface SettingsProps {
+  scenario: Scenario;
+  store: ScenarioStore;
+  image: HTMLImageElement;
+}
+
+/** Settings › Players: what the players screen shares, and fog of war. */
+export function PlayersSettings({ scenario, store, image }: SettingsProps) {
   const players = { ...DEFAULT_PLAYERS, ...scenario.players };
   const fog = scenario.fog ?? NO_FOG;
-  const setPlayers = (patch: Partial<typeof players>) => store.update((s) => ({ ...s, players: { ...DEFAULT_PLAYERS, ...s.players, ...patch } }));
+  const setPlayers = setPlayersIn(store);
   const setFog = (next: typeof fog) => store.change((s) => ({ ...s, fog: next }));
 
   return (
-    <section className="card players-panel">
-      <h2>Players screen</h2>
-      {unsupported ? (
-        <p className="hint">This browser can't link two windows. Try a current version of Chrome, Edge, Firefox or Safari.</p>
-      ) : (
-        <p className={`conn${connected ? ' on' : ''}`} role="status">
-          <span className="dot" aria-hidden="true" />
-          {connected ? `Connected (${connected} ${connected === 1 ? 'screen' : 'screens'})` : 'No players screen open'}
-        </p>
-      )}
-      <a className="button primary" href="#players" target="_blank" rel="noopener">Open players screen</a>
-      <p className="hint">
-        Move that window to the TV or second monitor and press Full screen there. If it opens in this same window instead,
-        press <strong>Back to DM screen</strong> there, then open this page's address in a new browser window with{' '}
-        <code>#players</code> added to the end.
-      </p>
-
-      <label className="check">
-        <input id="players-follow" type="checkbox" checked={players.followDm} onChange={(e) => setPlayers({ followDm: e.target.checked })} />
-        Players see what I'm looking at
-      </label>
-      {!players.followDm && (
-        <div className="row">
-          <button onClick={onShowView}>Show players this view</button>
-          <button onClick={onShowWholeMap} disabled={!pinned}>Whole map</button>
-        </div>
-      )}
+    <div className="stack players-panel">
+      <h3>Players see</h3>
       <label className="check">
         <input id="players-ruler" type="checkbox" checked={players.shareRuler} onChange={(e) => setPlayers({ shareRuler: e.target.checked })} />
-        Show my measurements
+        My measurements
       </label>
       <label className="check">
         <input id="players-trails" type="checkbox" checked={players.shareTrails} onChange={(e) => setPlayers({ shareTrails: e.target.checked })} />
-        Show movement trails
+        Movement trails
       </label>
       <label className="check">
         <input id="players-elevation" type="checkbox" checked={players.showElevation !== false} onChange={(e) => setPlayers({ showElevation: e.target.checked })} />
-        Show painted elevation
+        Painted elevation
       </label>
       <label className="check">
         <input id="players-reach" type="checkbox" checked={players.showReach !== false} onChange={(e) => setPlayers({ showReach: e.target.checked })} />
-        Show the movement range on each turn
+        The movement range on each turn
       </label>
 
       <h3>Fog of war</h3>
@@ -94,6 +109,13 @@ export default function PlayersPanel({ scenario, store, image, connected, unsupp
           <p className="hint">Use the Fog tool (F) and brush over squares to reveal them. Pick the brush size in the toolbar, or press [ and ]. Shift-drag fills a rectangle; hold Alt to cover instead.</p>
         </>
       )}
-    </section>
+
+      <h3>Opening it on a TV</h3>
+      <p className="hint">
+        Press <strong>Open</strong> in the sidebar, move that window to the TV or second monitor and press Full screen there. If it
+        opens in this same window instead, press <strong>Back to DM screen</strong> there, then open this page's address in a new
+        browser window with <code>#players</code> added to the end.
+      </p>
+    </div>
   );
 }

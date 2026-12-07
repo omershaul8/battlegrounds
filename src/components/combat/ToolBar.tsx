@@ -13,6 +13,8 @@ interface Props {
   onFit: () => void;
   diceOpen: boolean;
   onDice: () => void;
+  settingsOpen: boolean;
+  onSettings: () => void;
   split: boolean;
   fogMode: FogMode;
   onFogMode: (m: FogMode) => void;
@@ -71,7 +73,7 @@ function BrushSizes({ value, onChange }: { value: number; onChange: (n: number) 
 }
 
 export default function ToolBar(props: Props) {
-  const { tool, onTool, onUndo, onRedo, canUndo, canRedo, onZoom, onFit, diceOpen, onDice, split, fogMode, onFogMode, fogBrush, onFogBrush, wallMode, onWallMode, turnLabel, onNextTurn } = props;
+  const { tool, onTool, onUndo, onRedo, canUndo, canRedo, onZoom, onFit, diceOpen, onDice, settingsOpen, onSettings, split, fogMode, onFogMode, fogBrush, onFogBrush, wallMode, onWallMode, turnLabel, onNextTurn } = props;
   const { wallHeight, onWallHeight, measureMode, onMeasureMode, elevHeight, onElevHeight, elevBrush, onElevBrush } = props;
   const { lightMode, onLightMode, lightPreset, onLightPreset, paintLight, onPaintLight, lightBrush, onLightBrush } = props;
   const tools = split ? [...TOOLS, FOG_TOOL] : TOOLS;
@@ -199,6 +201,9 @@ export default function ToolBar(props: Props) {
       <div className="group">
         <button className={diceOpen ? 'active' : ''} aria-pressed={diceOpen} title="Dice roller (D)" onClick={onDice}>
           Dice <kbd>D</kbd>
+        </button>
+        <button id="settings-button" className={settingsOpen ? 'active' : ''} aria-pressed={settingsOpen} title="Settings: rules, lighting, elevation, players, file (S)" onClick={onSettings}>
+          ⚙ Settings <kbd>S</kbd>
         </button>
       </div>
       <div className="group">

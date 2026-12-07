@@ -9,7 +9,8 @@ import { exploreFog, visibility } from '../lib/vision';
 import { lightLevels, lightsEnteredBy } from '../lib/lighting';
 import { nextTurn, prevTurn, skipHidden } from '../lib/initiative';
 import InitiativePanel from '../components/combat/InitiativePanel';
-import PlayersPanel from '../components/combat/PlayersPanel';
+import { PlayersSettings, PlayersStrip } from '../components/combat/PlayersPanel';
+import SettingsDrawer, { type SettingsTab } from '../components/combat/SettingsDrawer';
 import { usePlayersBroadcast } from '../hooks/usePlayersBroadcast';
 import type { Mode } from '../lib/settings';
 import { BRUSH_SIZES, NO_FOG, mapCellBounds } from '../lib/fog';
@@ -51,6 +52,9 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   const [mapDataUrl, setMapDataUrl] = useState('');
   const [status, setStatus] = useState('');
   const [diceOpen, setDiceOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('rules');
+  const [panelWidth, setPanelWidth] = useState(loadPanelWidth);
   const [diceRequest, setDiceRequest] = useState<{ id: number; formula: string; who: string } | null>(null);
   const rollInTray = (formula: string, who: string) => {
     setDiceOpen(true);
@@ -264,6 +268,10 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
         );
         setSelection(null);
       } else if (e.key === 'Escape') {
+        if (settingsOpen) {
+          setSettingsOpen(false);
+          return;
+        }
         setSelection(null);
         setTool('select');
       } else if (!mod && !e.altKey) {
@@ -272,6 +280,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
         const k = e.key.toLowerCase();
         const action =
           k === 'd' ? () => setDiceOpen((o) => !o)
+          : k === 's' ? () => setSettingsOpen((o) => !o)
           : k === 'v' ? () => setTool('select')
           : k === 'r' ? () => setTool('ruler')
           : k === 'a' ? () => setTool('template')
@@ -298,7 +307,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [store, selection, split, scenario.fog?.enabled, tool, scenario]);
+  }, [store, selection, split, scenario.fog?.enabled, tool, scenario, settingsOpen]);
 
   const json = () => exportScenario(scenario, mapDataUrl);
 
@@ -324,8 +333,8 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   };
 
   return (
-    <div className="main">
-      <div className="stage">
+    <div className="main" style={{ '--panel-w': `${panelWidth}px` } as React.CSSProperties}>
+      <div className={`stage${settingsOpen ? ' drawer-open' : ''}`}>
         <CombatCanvas
           image={image}
           store={store}
@@ -401,6 +410,8 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           onFit={() => api.current?.fit()}
           diceOpen={diceOpen}
           onDice={() => setDiceOpen((o) => !o)}
+          settingsOpen={settingsOpen}
+          onSettings={() => setSettingsOpen((o) => !o)}
         />
         {shownRuler?.label && (
           <p className="sr" role="status" data-testid="ruler-text">
@@ -429,7 +440,43 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
             onClose={() => setDiceOpen(false)}
           />
         )}
+        {settingsOpen && (
+          <SettingsDrawer
+            scenario={scenario}
+            store={store}
+            tab={settingsTab}
+            onTab={setSettingsTab}
+            onClose={() => setSettingsOpen(false)}
+            playersSettings={split ? <PlayersSettings scenario={scenario} store={store} image={image} /> : undefined}
+            onExport={onExport}
+            onCopy={onCopy}
+            onImport={onImport}
+            status={status}
+            showElevation={showElevation}
+            onShowElevation={setShowElevation}
+            showLighting={showLighting}
+            onShowLighting={setShowLighting}
+          />
+        )}
       </div>
+      <div className="panel-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize the sidebar"
+        onPointerDown={(e) => {
+          const el = e.currentTarget;
+          el.setPointerCapture(e.pointerId);
+          const right = el.parentElement!.getBoundingClientRect().right;
+          let w = panelWidth;
+          const move = (ev: PointerEvent) => {
+            w = clampPanel(right - ev.clientX);
+            setPanelWidth(w);
+          };
+          const up = () => {
+            el.removeEventListener('pointermove', move);
+            el.removeEventListener('pointerup', up);
+            savePanelWidth(w);
+          };
+          el.addEventListener('pointermove', move);
+          el.addEventListener('pointerup', up);
+        }} />
       <CombatSidebar
         scenario={scenario}
         store={store}
@@ -463,10 +510,9 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
         }
         playersPanel={
           split ? (
-            <PlayersPanel
+            <PlayersStrip
               scenario={scenario}
               store={store}
-              image={image}
               connected={connected}
               unsupported={unsupported}
               pinned={pinned}
@@ -478,4 +524,22 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
       />
     </div>
   );
+}
+
+const PANEL_KEY = 'battlegrounds:sidebarWidth';
+const clampPanel = (w: number) => Math.round(Math.min(560, Math.max(260, w)));
+function loadPanelWidth(): number {
+  try {
+    const n = Number(localStorage.getItem(PANEL_KEY));
+    return n ? clampPanel(n) : 340;
+  } catch {
+    return 340;
+  }
+}
+function savePanelWidth(w: number) {
+  try {
+    localStorage.setItem(PANEL_KEY, String(w));
+  } catch {
+    /* private mode: the width just isn't remembered */
+  }
 }

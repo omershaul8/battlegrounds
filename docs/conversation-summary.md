@@ -87,6 +87,26 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   its trail and ticks its timed conditions; wrapping to a new round resets **all** trails and counts rounds;
   Prev; End combat. In split mode, creatures hidden from players keep their place but are **skipped**.
 
+### Sidebar and Settings (v1.41, task #28)
+- **Theme "Midnight glass"** (chosen from 4 mockups): `:root` variables in `styles.css` (bg `#070b14`, surface `#0c1322`,
+  accent teal `#2dd4bf` with dark text `--accent-fg`, gold `#facc15`, translucent `--glass` + `--blur` on floating
+  panels). Token side colours and the canvas drawing are unchanged.
+- **Sidebar = play-time only** (`CombatSidebar.tsx`): players strip (split: connection, Open, "Follow me" + Show this
+  view / Whole map; `PlayersStrip`), initiative (in combat on top; otherwise just Start combat), selected card, Tokens list
+  (+ "New round: clear all trails" in its header), Areas (folded group), Add token (folded once tokens exist).
+- **Token card**: header (glyph, name, side pill, Duplicate ⧉, Delete 🗑) + folding groups (`Group.tsx`, body stays
+  mounted, `foldState` per group name in sidebar state, in memory): Basics (open by default), Movement, Vision &
+  light, Conditions (n), Players screen (split). Each folded group shows a one-line summary.
+- **Settings drawer** (`SettingsDrawer.tsx`, toolbar "⚙ Settings" or key **S**, Esc/✕ closes; slides over the map's
+  right side, toolbar and dice tray move left of it): tabs Rules (measuring + creatures), Lighting, Elevation, Players
+  (split: share toggles + fog of war + TV help; `PlayersSettings`), File (name, save/copy/open, credit). Tab kept
+  while the page is open. All control ids are unchanged.
+- **Resizable sidebar**: drag handle `.panel-resize` (260–560 px, default 340), saved in localStorage
+  `battlegrounds:sidebarWidth`; hidden on phones. `.panel` is `position: relative` so `.sr` labels don't make the page
+  scroll.
+- Browser checks: scratchpad `ui-shim.cjs` (init script auto-opens folded groups; `openTab` / `closeSettings` for
+  drawer controls) used by the older e2e scripts.
+
 ### Elevation
 - **Height tool** (E, all modes): paint ground height per square (`Scenario.elevation`, "x,y" → ft, negative = pit),
   brush 1/3/5/9 (`[` `]`), Shift-drag rectangle, Alt = ground, Ctrl-click picks; tint (warm high, cool pits),
@@ -197,11 +217,11 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-06)
-- Everything up to v1.40 is pushed and deployed: v1.39 (other creatures as movement obstacles, task #4),
-  v1.40 (this summary).
+- Everything up to v1.40 is pushed and deployed. Not pushed yet (waiting for "push"): v1.41 (sidebar redesign,
+  Settings drawer, Midnight glass theme; task #28). On the artifact.
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
-  add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #28 configuration tabs UI, #29 player privacy; ideas #30–33 added by the user.
+  add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #29 player privacy; ideas #30–33 added by the user.
 
 ## Backlog / ideas raised
 - Remote players (phase 2): PeerJS room code, players move their own tokens (DM authoritative), local cameras.
