@@ -227,8 +227,8 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-06)
-- Everything up to v1.40 is pushed and deployed. Not pushed yet (waiting for "push"): v1.41 (sidebar redesign,
-  Settings drawer, Midnight glass theme; task #28), v1.42 (selected-state fix, task #36), v1.43 (token files, task #37). On the artifact.
+- Everything up to v1.44 is pushed and deployed: v1.41 (sidebar redesign, Settings drawer, Midnight glass theme;
+  task #28), v1.42 (selected-state fix, task #36), v1.43 (token files, task #37), v1.44 (this summary).
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
   add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #29 player privacy; ideas #30–33 added by the user.
