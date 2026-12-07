@@ -65,6 +65,7 @@ export function parseScenario(text: string): Scenario {
   }
   const d = raw as Partial<ExportedScenario>;
   if (!d || d.app !== 'battlegrounds') throw new Error('This is not a Battlegrounds scenario file.');
+  if ((d as { kind?: string }).kind === 'tokens') throw new Error('This is a token file — use Load tokens… in Settings › File.');
   if (d.version !== 1) throw new Error(`Unsupported scenario version: ${String(d.version)}.`);
   if (!d.map?.dataUrl) throw new Error('The scenario file has no map image.');
   return {

@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from 'react';
 import { DEFAULT_DIAGONAL_LIMIT, type RulerRule, type Scenario } from '../../types';
 import type { ScenarioStore } from '../../hooks/useScenario';
+import TokenFileSection from './TokenFileSection';
 
 export type SettingsTab = 'rules' | 'lighting' | 'elevation' | 'players' | 'file';
 
@@ -20,6 +21,8 @@ interface Props {
   onShowElevation: (on: boolean) => void;
   showLighting: boolean;
   onShowLighting: (on: boolean) => void;
+  /** Where new tokens from a token file are placed. */
+  centerCell: () => { x: number; y: number };
 }
 
 const TABS: [SettingsTab, string][] = [
@@ -197,6 +200,7 @@ export default function SettingsDrawer(p: Props) {
               <input ref={importInput} type="file" accept=".json,application/json" hidden data-testid="combat-import"
                 onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) p.onImport(f); }} />
               {p.status && <p className="hint" role="status">{p.status}</p>}
+            <TokenFileSection scenario={scenario} store={store} centerCell={p.centerCell} />
               <p className="hint">Changes save automatically in this browser.</p>
               <p className="hint credit">
                 Creature icons by <a href="https://game-icons.net" target="_blank" rel="noreferrer">game-icons.net</a>, licensed{' '}

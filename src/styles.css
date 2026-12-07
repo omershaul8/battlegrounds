@@ -349,3 +349,11 @@ button.small, a.button.small { padding: 4px 9px; font-size: 12px; }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 
 .seg button.active { position: relative; z-index: 1; }
+
+/* Token files (Settings › File) */
+.token-checks { list-style: none; margin: 0; padding: 4px; display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; background: var(--input-bg); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
+.token-checks label.check { padding: 3px 6px; border-radius: var(--radius-sm); }
+.token-checks label.check:hover { background: rgba(255, 255, 255, .04); }
+.token-checks .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.confirm-box { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--gold); border-radius: var(--radius-sm); background: rgba(250, 204, 21, .06); font-size: 13px; }
+.confirm-box p { margin: 0; line-height: 1.45; }

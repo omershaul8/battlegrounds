@@ -28,6 +28,7 @@ import { areasAt, difficultCells } from '../lib/areaEffects';
 import { effectiveSpeed, movedFt, reachableCells, reachFootprint } from '../lib/reach';
 import type { MovementReach } from '../lib/renderScene';
 import { tokensPlayersSee } from '../lib/playerView';
+import { downloadText, safeName } from '../lib/download';
 import { blobToDataUrl, exportScenario } from '../lib/scenarioIO';
 
 interface Props {
@@ -40,7 +41,7 @@ interface Props {
 }
 
 function fileName(name: string) {
-  return `${name.trim().replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'scenario'}.battlegrounds.json`;
+  return `${safeName(name)}.battlegrounds.json`;
 }
 
 export default function CombatPage({ image, scenario, store, onImport, importStatus, mode }: Props) {
@@ -313,15 +314,9 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
 
   const onExport = () => {
     if (!mapDataUrl) return setStatus('Still preparing the map image, try again in a moment.');
-    const url = URL.createObjectURL(new Blob([json()], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName(scenario.name);
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
-    setStatus(`Saved ${a.download}. If nothing downloaded, use Copy JSON and paste it into a .json file.`);
+    const name = fileName(scenario.name);
+    downloadText(name, json());
+    setStatus(`Saved ${name}. If nothing downloaded, use Copy JSON and paste it into a .json file.`);
   };
 
   const onCopy = () => {
@@ -456,6 +451,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
             onShowElevation={setShowElevation}
             showLighting={showLighting}
             onShowLighting={setShowLighting}
+            centerCell={() => api.current?.centerCell() ?? { x: 0, y: 0 }}
           />
         )}
       </div>

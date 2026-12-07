@@ -104,6 +104,13 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   right side, toolbar and dice tray move left of it): tabs Rules (measuring + creatures), Lighting, Elevation, Players
   (split: share toggles + fog of war + TV help; `PlayersSettings`), File (name, save/copy/open, credit). Tab kept
   while the page is open. All control ids are unchanged.
+- **Token files** (v1.43, task #37; `src/lib/tokenIO.ts`, `TokenFileSection.tsx` in Settings › File): checkbox list
+  (Party ticked by default; Party / All / None), Save tokens (`<name>.tokens.json`, `{app, kind:'tokens', version:1,
+  tokens}`), Copy tokens JSON, Load tokens…. Saved: abilities and looks (`toSaved`, KEEP list) — not position, trail,
+  height, conditions, `discovered`. Load: `planTokenLoad` matches names (trimmed, any case); clashes need an inline
+  confirm ("Update and add" / Cancel); updates keep id, place, trail, height, conditions; new tokens placed near the view
+  centre with `freeSpotNear`; one undo step. Scenario and token files reject each other with a clear message.
+  `src/lib/download.ts` (`downloadText`, `safeName`) shared with Save file.
 - **Resizable sidebar**: drag handle `.panel-resize` (260–560 px, default 340), saved in localStorage
   `battlegrounds:sidebarWidth`; hidden on phones. `.panel` is `position: relative` so `.sr` labels don't make the page
   scroll.
@@ -202,7 +209,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - `.github/workflows/pages.yml` – test, build, deploy on push to `main`.
 
 ## Testing approach
-- `npm test` (Vitest, ~147 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
+- `npm test` (Vitest, ~151 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
   (preinstalled Chromium; `NODE_PATH=$(npm root -g)`), driving `npx vite --port 5173`; two pages in one browser
   context test split screen (a test BroadcastChannel listener captures `scene` messages). Scratchpad scripts may
   be gone in a new session; recreate as needed. The test map was a generated 1000×700 PNG with a 70 px grid at
@@ -221,7 +228,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 
 ## Current state (2026-12-06)
 - Everything up to v1.40 is pushed and deployed. Not pushed yet (waiting for "push"): v1.41 (sidebar redesign,
-  Settings drawer, Midnight glass theme; task #28), v1.42 (selected-state fix, task #36). On the artifact.
+  Settings drawer, Midnight glass theme; task #28), v1.42 (selected-state fix, task #36), v1.43 (token files, task #37). On the artifact.
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
   add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #29 player privacy; ideas #30–33 added by the user.
