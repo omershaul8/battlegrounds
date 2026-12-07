@@ -197,8 +197,8 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-06)
-- Everything up to v1.38 is pushed and deployed. Not pushed yet (waiting for "push"): v1.39 (other creatures as
-  movement obstacles, task #4). On the artifact.
+- Everything up to v1.40 is pushed and deployed: v1.39 (other creatures as movement obstacles, task #4),
+  v1.40 (this summary).
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
   add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #28 configuration tabs UI, #29 player privacy; ideas #30–33 added by the user.
