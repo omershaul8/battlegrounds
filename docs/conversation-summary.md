@@ -90,7 +90,10 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 ### Sidebar and Settings (v1.41, task #28)
 - **Theme "Midnight glass"** (chosen from 4 mockups): `:root` variables in `styles.css` (bg `#070b14`, surface `#0c1322`,
   accent teal `#2dd4bf` with dark text `--accent-fg`, gold `#facc15`, translucent `--glass` + `--blur` on floating
-  panels). Token side colours and the canvas drawing are unchanged.
+  panels). Token side colours and the canvas drawing are unchanged. Button states (v1.42): main actions
+  (`button.primary`) solid teal, hover lighter teal; selected options (`button.active`, toolbar tools, token list,
+  top tabs) translucent teal `--accent-sel*` with outline and light teal text, and they keep it on hover (the
+  generic `button:hover` used to override it, hiding the selection); pressed buttons shift 1 px.
 - **Sidebar = play-time only** (`CombatSidebar.tsx`): players strip (split: connection, Open, "Follow me" + Show this
   view / Whole map; `PlayersStrip`), initiative (in combat on top; otherwise just Start combat), selected card, Tokens list
   (+ "New round: clear all trails" in its header), Areas (folded group), Add token (folded once tokens exist).
@@ -218,7 +221,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 
 ## Current state (2026-12-06)
 - Everything up to v1.40 is pushed and deployed. Not pushed yet (waiting for "push"): v1.41 (sidebar redesign,
-  Settings drawer, Midnight glass theme; task #28). On the artifact.
+  Settings drawer, Midnight glass theme; task #28), v1.42 (selected-state fix, task #36). On the artifact.
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
   add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #29 player privacy; ideas #30–33 added by the user.

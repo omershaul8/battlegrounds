@@ -11,6 +11,10 @@
   --accent-line: #5eead4;
   --accent-fg: #04201c;
   --accent-soft: rgba(45, 212, 191, .12);
+  --accent-sel: rgba(45, 212, 191, .16);
+  --accent-sel-hover: rgba(45, 212, 191, .24);
+  --accent-sel-line: rgba(45, 212, 191, .6);
+  --accent-sel-fg: #99f6e4;
   --danger: #f43f5e;
   --danger-fg: #fda4af;
   --gold: #facc15;
@@ -32,7 +36,7 @@ header.top { display: flex; align-items: center; gap: 16px; padding: 8px 16px; b
 header.top h1 { font-size: 17px; margin: 0; letter-spacing: .02em; }
 .tabs { display: flex; gap: 4px; }
 .tabs button { background: transparent; border-color: transparent; }
-.tabs button.on { background: var(--surface-2); border-color: var(--line-strong); }
+.tabs button.on, .tabs button.on:hover:not(:disabled) { background: var(--accent-sel); border-color: var(--accent-sel-line); color: var(--accent-sel-fg); }
 .grow-right { margin-left: auto; }
 .main { flex: 1; display: flex; min-height: 0; }
 .stage { flex: 1; position: relative; min-width: 0; overflow: hidden; }
@@ -51,7 +55,12 @@ input[type=color] { width: 100%; height: 32px; padding: 2px; background: var(--i
 button { padding: 7px 10px; background: var(--btn); color: inherit; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); cursor: pointer; font: inherit; }
 button:hover:not(:disabled) { background: var(--btn-hover); }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
-button.active, button.primary { background: var(--accent); border-color: var(--accent-line); color: var(--accent-fg); font-weight: 600; }
+/* Main actions: solid teal. Selected options (segmented choices, tools, tabs): translucent teal with an outline. */
+button.primary { background: var(--accent); border-color: var(--accent-line); color: var(--accent-fg); font-weight: 600; }
+button.primary:hover:not(:disabled) { background: var(--accent-line); }
+button.active { background: var(--accent-sel); border-color: var(--accent-sel-line); color: var(--accent-sel-fg); font-weight: 600; }
+button.active:hover:not(:disabled) { background: var(--accent-sel-hover); }
+button:active:not(:disabled) { transform: translateY(1px); filter: brightness(.9); }
 button.danger { background: transparent; border-color: var(--danger); color: var(--danger-fg); }
 button.danger:hover { background: rgba(244, 63, 94, .15); }
 button:disabled { opacity: .45; cursor: default; }
@@ -67,14 +76,16 @@ kbd { font: 11px ui-monospace, monospace; opacity: .7; margin-left: 4px; }
 .toolbar { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; gap: 8px; flex-wrap: wrap; pointer-events: none; }
 .toolbar .group { backdrop-filter: var(--blur); display: flex; gap: 2px; background: var(--glass-strong); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 3px; pointer-events: auto; }
 .toolbar button { border-color: transparent; background: transparent; }
-.toolbar button.active { background: var(--accent); color: var(--accent-fg); }
+.toolbar button.active, .toolbar button.active:hover:not(:disabled) { background: var(--accent-sel); color: var(--accent-sel-fg); box-shadow: inset 0 0 0 1px var(--accent-sel-line); }
+.toolbar button.primary { background: var(--accent); color: var(--accent-fg); }
+.toolbar button.primary:hover:not(:disabled) { background: var(--accent-line); }
 .swatches { display: flex; gap: 6px; flex-wrap: wrap; }
 .swatch { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
 .swatch.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent-line); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .token-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .token-list button { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; background: transparent; border-color: transparent; padding: 5px 8px; }
-.token-list button.on { background: var(--surface-2); border-color: var(--line-strong); }
+.token-list button.on, .token-list button.on:hover:not(:disabled) { background: var(--accent-sel); border-color: var(--accent-sel-line); }
 .token-list .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
 .dot.square { border-radius: 2px; }
@@ -196,6 +207,7 @@ button.mini.x { color: var(--muted); }
 a.button { display: block; text-align: center; padding: 7px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--btn); color: inherit; text-decoration: none; font: inherit; }
 a.button.primary { background: var(--accent); border-color: var(--accent-line); color: var(--accent-fg); font-weight: 600; }
 a.button:hover { filter: brightness(1.1); }
+a.button.primary:hover { background: var(--accent-line); filter: none; }
 .players-panel h3 { font-size: 11px; font-weight: 600; color: var(--muted); margin: 4px 0 0; letter-spacing: .04em; text-transform: uppercase; }
 .players-panel code { font-size: 11px; background: var(--input-bg); padding: 1px 4px; border-radius: 3px; }
 .conn { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
@@ -335,3 +347,5 @@ button.small, a.button.small { padding: 4px 9px; font-size: 12px; }
 .stage.drawer-open .toolbar, .stage.drawer-open .turn-reminder { right: 372px; }
 .panel > * { flex-shrink: 0; }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
+
+.seg button.active { position: relative; z-index: 1; }
