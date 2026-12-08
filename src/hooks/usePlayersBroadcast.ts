@@ -31,13 +31,15 @@ export function usePlayersBroadcast(
   reach: MovementReach | null = null,
   dim: Set<string> | null = null,
   levels: Map<string, LightLevel> | null = null,
+  /** The DM is ready to show the map. Until then players only get `standby` (the loading screen), never map data. */
+  ready = true,
 ) {
   const transport = useRef<Transport | null>(null);
   const seen = useRef(new Map<string, number>());
   const [connected, setConnected] = useState(0);
   const [unsupported, setUnsupported] = useState(false);
-  const latest = useRef({ scenario, ruler, camera, visible, focus, reach, dim, levels });
-  latest.current = { scenario, ruler, camera, visible, focus, reach, dim, levels };
+  const latest = useRef({ scenario, ruler, camera, visible, focus, reach, dim, levels, ready });
+  latest.current = { scenario, ruler, camera, visible, focus, reach, dim, levels, ready };
 
   const mapId = mapIdFor(scenario.map.blob);
   const scene = useMemo(() => toPlayerScene(scenario, { ruler, camera, visible, focus, reach, dim, levels }), [scenario, ruler, camera, visible, focus, reach, dim, levels]);
@@ -51,6 +53,10 @@ export function usePlayersBroadcast(
     }
     transport.current = t;
     const sendAll = () => {
+      if (!latest.current.ready) {
+        t.send({ type: 'standby' });
+        return;
+      }
       const { scenario: s, ruler: r, camera: c, visible: v, focus: f, reach: m, dim: dm, levels: lv } = latest.current;
       const id = mapIdFor(s.map.blob);
       t.send({ type: 'map', mapId: id, blob: s.map.blob });
@@ -92,21 +98,36 @@ export function usePlayersBroadcast(
     };
   }, [enabled]);
 
+  // Ready switched: show the map (map first, then the scene that refers to it) or go back to the loading screen.
+  const firstReady = useRef(true);
+  useEffect(() => {
+    if (firstReady.current) {
+      firstReady.current = false;
+      return;
+    }
+    if (!enabled || !transport.current) return;
+    if (ready) {
+      transport.current.send({ type: 'map', mapId, blob: scenario.map.blob });
+      transport.current.send({ type: 'scene', mapId, scene });
+    } else transport.current.send({ type: 'standby' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
   // New map: send it before the scene that refers to it.
   useEffect(() => {
-    if (enabled) transport.current?.send({ type: 'map', mapId, blob: scenario.map.blob });
-  }, [enabled, mapId, scenario.map.blob]);
+    if (enabled && ready) transport.current?.send({ type: 'map', mapId, blob: scenario.map.blob });
+  }, [enabled, ready, mapId, scenario.map.blob]);
 
   // Scene updates, at most one per animation frame.
   const pending = useRef<number | null>(null);
   useEffect(() => {
-    if (!enabled || !transport.current) return;
+    if (!enabled || !ready || !transport.current) return;
     if (pending.current !== null) cancelAnimationFrame(pending.current);
     pending.current = requestAnimationFrame(() => {
       pending.current = null;
       transport.current?.send({ type: 'scene', mapId, scene });
     });
-  }, [enabled, scene, mapId]);
+  }, [enabled, ready, scene, mapId]);
 
   return { connected, unsupported, scene };
 }

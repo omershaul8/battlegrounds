@@ -357,3 +357,43 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .token-checks .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .confirm-box { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--gold); border-radius: var(--radius-sm); background: rgba(250, 204, 21, .06); font-size: 13px; }
 .confirm-box p { margin: 0; line-height: 1.45; }
+
+/* Players loading screen */
+.loading-screen { position: absolute; inset: 0; overflow: hidden; background: var(--bg); color: #f8f1e3; display: flex; flex-direction: column; z-index: 1; }
+.loading-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform-origin: 60% 40%; animation: loading-zoom 40s ease-in-out infinite alternate; }
+.loading-shade { position: absolute; inset: 0; background:
+  radial-gradient(ellipse at 50% 42%, rgba(7, 11, 20, .55) 0%, rgba(7, 11, 20, .15) 45%, transparent 70%),
+  linear-gradient(to bottom, rgba(7, 11, 20, .55) 0%, transparent 22%, transparent 62%, rgba(7, 11, 20, .92) 100%); }
+.loading-center { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
+.loading-title { margin: 0; font-family: Georgia, 'Times New Roman', serif; font-weight: 700; letter-spacing: .04em; font-size: clamp(34px, 6.5vw, 96px); line-height: 1.05;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, .7), 0 0 30px rgba(0, 0, 0, .6); }
+.loading-version { font-family: system-ui, sans-serif; font-size: .22em; font-weight: 500; letter-spacing: 0; opacity: .75; vertical-align: super; }
+.loading-status { margin: 0; font-size: clamp(16px, 2.2vw, 30px); font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 0, .9), 0 0 18px rgba(0, 0, 0, .7); }
+.loading-hint { margin: 0; max-width: 52ch; font-size: clamp(12px, 1.2vw, 16px); color: #e6dcc8; text-shadow: 0 1px 3px rgba(0, 0, 0, .9); }
+.loading-dots { display: inline-flex; gap: 8px; }
+.loading-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px rgba(250, 204, 21, .7); animation: loading-dot 1.2s ease-in-out infinite; }
+.loading-dots i:nth-child(2) { animation-delay: .2s; }
+.loading-dots i:nth-child(3) { animation-delay: .4s; }
+.loading-tip { position: relative; display: flex; align-items: baseline; justify-content: center; gap: 14px; padding: clamp(14px, 2.4vw, 30px) 24px clamp(18px, 3vw, 38px);
+  font-size: clamp(14px, 1.7vw, 24px); }
+.tip-label { flex: none; font-size: .7em; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); padding: 2px 9px; border: 1px solid var(--accent-sel-line); border-radius: 999px; background: rgba(7, 11, 20, .5); }
+.tip-text { max-width: 60ch; font-style: italic; text-shadow: 0 1px 3px rgba(0, 0, 0, .9); opacity: 0; transition: opacity .45s ease; }
+.tip-text.shown { opacity: 1; }
+@keyframes loading-zoom { from { transform: scale(1); } to { transform: scale(1.08); } }
+@keyframes loading-dot { 0%, 100% { opacity: .25; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .loading-art, .loading-dots i { animation: none; }
+  .tip-text { transition: none; }
+}
+.players-controls { z-index: 3; }
+/* DM: show the map / loading screen toggle */
+.ready-toggle { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 7px 10px; text-align: left;
+  background: rgba(250, 204, 21, .1); border-color: rgba(250, 204, 21, .55); color: #fde68a; }
+.ready-toggle:hover:not(:disabled) { background: rgba(250, 204, 21, .18); }
+.ready-toggle .ready-state { font-weight: 600; font-size: 13px; }
+.ready-toggle .ready-action { font-size: 11px; opacity: .8; }
+.ready-toggle.on, .ready-toggle.on:hover:not(:disabled) { background: var(--accent-sel); border-color: var(--accent-sel-line); color: var(--accent-sel-fg); }
+.ready-toggle .ready-state { display: flex; align-items: center; gap: 7px; }
+.ready-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 3px rgba(250, 204, 21, .2); flex: none; }
+.ready-toggle.on .ready-dot { background: var(--accent); box-shadow: 0 0 0 3px rgba(45, 212, 191, .2); }
+.ready-toggle .ready-action { padding-left: 15px; }

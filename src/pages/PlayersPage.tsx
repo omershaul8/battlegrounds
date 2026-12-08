@@ -7,10 +7,10 @@ import { useViewport } from '../hooks/useViewport';
 import { createLocalChannel } from '../sync/localChannel';
 import { HEARTBEAT_MS, TIMEOUT_MS } from '../sync/transport';
 import { uid } from '../lib/scenario';
-import { APP_VERSION } from '../version';
 import TurnStrip from '../components/TurnStrip';
+import LoadingScreen from '../components/LoadingScreen';
 
-type Status = 'waiting' | 'live' | 'lost' | 'unsupported';
+type Status = 'waiting' | 'standby' | 'live' | 'lost' | 'unsupported';
 
 function PlayersCanvas({ image, scene }: { image: HTMLImageElement; scene: PlayerScene }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -125,6 +125,10 @@ export default function PlayersPage() {
         setStatus('lost');
         return;
       }
+      if (m.type === 'standby') {
+        setStatus('standby');
+        return;
+      }
       if (m.type === 'map' && m.mapId !== mapId.current) {
         mapId.current = m.mapId;
         if (objectUrl) URL.revokeObjectURL(objectUrl);
@@ -164,35 +168,28 @@ export default function PlayersPage() {
     else el.requestFullscreen?.().catch(() => {});
   };
 
-  // After the first picture arrives, keep showing it even if the DM screen goes away, so the TV never goes blank.
-  const ready = (status === 'live' || status === 'lost') && scene && image;
+  // The map shows only while the DM screen is there and ready; otherwise the loading screen.
+  const ready = status === 'live' && scene && image;
 
   return (
     <div className="players-page">
       {ready && <PlayersCanvas image={image} scene={scene} />}
       {!ready && (
-        <div className="players-wait" role="status">
-          <h1>Battlegrounds <span className="version">v{APP_VERSION}</span></h1>
-          {status === 'unsupported' ? (
-            <p>This browser can't link two windows. Try a current version of Chrome, Edge, Firefox or Safari.</p>
-          ) : status === 'lost' ? (
-            <>
-              <p><strong>Lost connection to the DM screen.</strong></p>
-              <p className="hint">This window reconnects by itself when the DM screen is open again in split-screen mode.</p>
-            </>
-          ) : (
-            <>
-              <p><strong>Waiting for the DM screen…</strong></p>
-              <p className="hint">Open Battlegrounds in split-screen mode in another window of this browser. This screen updates by itself.</p>
-            </>
-          )}
-        </div>
+        status === 'unsupported' ? (
+          <LoadingScreen busy={false} status="This browser can't link two windows."
+            hint="Try a current version of Chrome, Edge, Firefox or Safari." />
+        ) : status === 'lost' ? (
+          <LoadingScreen status="Lost connection to the DM — reconnecting…"
+            hint="This screen comes back by itself when the DM screen is open again in split-screen mode." />
+        ) : status === 'standby' || (status === 'live' && (!scene || !image)) ? (
+          <LoadingScreen status="The DM is preparing the battlefield…" />
+        ) : (
+          <LoadingScreen status="Waiting for the DM screen…"
+            hint="Open Battlegrounds in split-screen mode in another window of this browser. This screen updates by itself." />
+        )
       )}
       {ready && status === 'live' && <span className="players-badge">Players view</span>}
       {ready && scene.initiative && scene.initiative.entries.length > 0 && <TurnStrip initiative={scene.initiative} />}
-      {ready && status === 'lost' && (
-        <span className="players-badge lost" role="status">Lost connection to the DM screen. Reconnects by itself.</span>
-      )}
       {/* Controls hide in full screen so the TV only shows the map. */}
       {!isFullscreen && (
         <div className="players-controls">

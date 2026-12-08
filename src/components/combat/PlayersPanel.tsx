@@ -11,13 +11,16 @@ interface StripProps {
   pinned: Camera | null;
   onShowView: () => void;
   onShowWholeMap: () => void;
+  /** The DM is ready to show the map; otherwise players see the loading screen. */
+  ready: boolean;
+  onReady: (ready: boolean) => void;
 }
 
 const setPlayersIn = (store: ScenarioStore) => (patch: Partial<typeof DEFAULT_PLAYERS>) =>
   store.update((s) => ({ ...s, players: { ...DEFAULT_PLAYERS, ...s.players, ...patch } }));
 
 /** Sidebar: the players screen at a glance (connection, open it, whose view it follows). */
-export function PlayersStrip({ scenario, store, connected, unsupported, pinned, onShowView, onShowWholeMap }: StripProps) {
+export function PlayersStrip({ scenario, store, connected, unsupported, pinned, onShowView, onShowWholeMap, ready, onReady }: StripProps) {
   const players = { ...DEFAULT_PLAYERS, ...scenario.players };
   const setPlayers = setPlayersIn(store);
   return (
@@ -43,6 +46,11 @@ export function PlayersStrip({ scenario, store, connected, unsupported, pinned, 
           <button className="small" onClick={onShowWholeMap} disabled={!pinned}>Whole map</button>
         </div>
       )}
+      <button type="button" id="players-ready" aria-pressed={ready} className={`ready-toggle${ready ? ' on' : ''}`} onClick={() => onReady(!ready)}
+        title={ready ? 'Players see the map. Click to show them the loading screen instead.' : 'Players see the loading screen. Click when you are ready to show the map.'}>
+        <span className="ready-state"><span className="ready-dot" aria-hidden="true" />{ready ? 'Players see the map' : 'Players see the loading screen'}</span>
+        <span className="ready-action">{ready ? 'Show loading screen' : 'Show the map'}</span>
+      </button>
     </section>
   );
 }

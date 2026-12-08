@@ -10,6 +10,8 @@ export type SyncMessage =
   | { type: 'map'; mapId: string; blob: Blob }
   /** What to draw. */
   | { type: 'scene'; mapId: string; scene: PlayerScene }
+  /** The DM isn't ready to show anything: players see the loading screen. Sent instead of map and scene. */
+  | { type: 'standby' }
   /** The DM screen is still there. */
   | { type: 'heartbeat' }
   /** The DM screen closed or left split-screen mode. */

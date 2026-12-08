@@ -111,11 +111,19 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   confirm ("Update and add" / Cancel); updates keep id, place, trail, height, conditions; new tokens placed near the view
   centre with `freeSpotNear`; one undo step. Scenario and token files reject each other with a clear message.
   `src/lib/download.ts` (`downloadText`, `safeName`) shared with Save file.
+- **Players loading screen** (v1.45, task #31): `LoadingScreen.tsx` (picture `src/assets/loading.webp`, a normal asset on Pages;
+  `scripts/build-artifact.mjs` embeds image assets as data URLs so the artifact stays one file; slow zoom; title + status + dots; tip band rotating every 15 s
+  from 20 tips in `src/lib/tips.ts`, `nextTip` never repeats). Shown on `#players` while waiting, in **standby**, or
+  when the DM screen is lost (the last picture is no longer kept). DM sidebar strip: toggle `#players-ready`
+  ("Players see the loading screen · Show the map" / "Players see the map · Show loading screen"), state
+  `playersReady` in `CombatPage` — starts off, resets when the map blob changes (another scenario), not saved. While
+  off, `usePlayersBroadcast(…, ready)` sends only `{type:'standby'}` (new `SyncMessage`) + heartbeats — no map or scene
+  leaves the DM screen; turning on sends map + scene. Discovery and light "entered" only count while ready.
 - **Resizable sidebar**: drag handle `.panel-resize` (260–560 px, default 340), saved in localStorage
   `battlegrounds:sidebarWidth`; hidden on phones. `.panel` is `position: relative` so `.sr` labels don't make the page
   scroll.
-- Browser checks: scratchpad `ui-shim.cjs` (init script auto-opens folded groups; `openTab` / `closeSettings` for
-  drawer controls) used by the older e2e scripts.
+- Browser checks: scratchpad `ui-shim.cjs` (init script auto-opens folded groups and presses `#players-ready`;
+  `openTab` / `closeSettings` for drawer controls) used by the older e2e scripts.
 
 ### Elevation
 - **Height tool** (E, all modes): paint ground height per square (`Scenario.elevation`, "x,y" → ft, negative = pit),
@@ -209,7 +217,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - `.github/workflows/pages.yml` – test, build, deploy on push to `main`.
 
 ## Testing approach
-- `npm test` (Vitest, ~151 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
+- `npm test` (Vitest, ~153 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
   (preinstalled Chromium; `NODE_PATH=$(npm root -g)`), driving `npx vite --port 5173`; two pages in one browser
   context test split screen (a test BroadcastChannel listener captures `scene` messages). Scratchpad scripts may
   be gone in a new session; recreate as needed. The test map was a generated 1000×700 PNG with a 70 px grid at
@@ -228,13 +236,13 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 
 ## Current state (2026-12-06)
 - Everything up to v1.44 is pushed and deployed: v1.41 (sidebar redesign, Settings drawer, Midnight glass theme;
-  task #28), v1.42 (selected-state fix, task #36), v1.43 (token files, task #37), v1.44 (this summary).
+  task #28), v1.42 (selected-state fix, task #36), v1.43 (token files, task #37), v1.44 (this summary). Not pushed yet: v1.45 (players loading screen, task #31).
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
   add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #29 player privacy; ideas #30–33 added by the user.
 
 ## Backlog / ideas raised
-- Remote players (phase 2): PeerJS room code, players move their own tokens (DM authoritative), local cameras.
+- Remote players (phase 2): reuse `standby` / LoadingScreen; PeerJS room code, players move their own tokens (DM authoritative), local cameras.
 - Smooth (non-stepped) vision circle edge; HP was declined for now. Lighting follow-ups: light from areas/spells
   cast as areas, colours of light, dim-light Perception reminders.
 - Elevation follow-ups not built: spell areas in 3D, terrain itself blocking sight (use walls on cliff edges),
