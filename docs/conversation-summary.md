@@ -235,11 +235,12 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-06)
-- Everything up to v1.44 is pushed and deployed: v1.41 (sidebar redesign, Settings drawer, Midnight glass theme;
-  task #28), v1.42 (selected-state fix, task #36), v1.43 (token files, task #37), v1.44 (this summary). Not pushed yet: v1.45 (players loading screen, task #31), v1.46 (12 more tips, 20 s cycle).
+- Everything up to v1.47 is pushed and deployed: v1.45 (players loading screen, task #31), v1.46 (12 more tips,
+  20 s cycle, task #38), v1.47 (this summary).
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
-  add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #29 player privacy; ideas #30–33 added by the user.
+  add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #29 player privacy, #39 user management (owner approves users), #40 auto save to
+  file/cloud; ideas #30, #32, #33, #41 (example scenarios).
 
 ## Backlog / ideas raised
 - Remote players (phase 2): reuse `standby` / LoadingScreen; PeerJS room code, players move their own tokens (DM authoritative), local cameras.
