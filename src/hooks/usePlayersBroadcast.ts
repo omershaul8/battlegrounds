@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Camera, Ruler, Scenario } from '../types';
-import { toPlayerScene } from '../lib/playerView';
+import { toPlayerScene, type SharedRoll } from '../lib/playerView';
+
+const NO_ROLLS: SharedRoll[] = [];
 import type { MovementReach } from '../lib/renderScene';
 import type { LightLevel } from '../types';
 import { uid } from '../lib/scenario';
@@ -33,16 +35,18 @@ export function usePlayersBroadcast(
   levels: Map<string, LightLevel> | null = null,
   /** The DM is ready to show the map. Until then players only get `standby` (the loading screen), never map data. */
   ready = true,
+  /** Dice rolls the DM shared with players (the last few). */
+  rolls: SharedRoll[] = NO_ROLLS,
 ) {
   const transport = useRef<Transport | null>(null);
   const seen = useRef(new Map<string, number>());
   const [connected, setConnected] = useState(0);
   const [unsupported, setUnsupported] = useState(false);
-  const latest = useRef({ scenario, ruler, camera, visible, focus, reach, dim, levels, ready });
-  latest.current = { scenario, ruler, camera, visible, focus, reach, dim, levels, ready };
+  const latest = useRef({ scenario, ruler, camera, visible, focus, reach, dim, levels, ready, rolls });
+  latest.current = { scenario, ruler, camera, visible, focus, reach, dim, levels, ready, rolls };
 
   const mapId = mapIdFor(scenario.map.blob);
-  const scene = useMemo(() => toPlayerScene(scenario, { ruler, camera, visible, focus, reach, dim, levels }), [scenario, ruler, camera, visible, focus, reach, dim, levels]);
+  const scene = useMemo(() => toPlayerScene(scenario, { ruler, camera, visible, focus, reach, dim, levels, rolls }), [scenario, ruler, camera, visible, focus, reach, dim, levels, rolls]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -57,10 +61,10 @@ export function usePlayersBroadcast(
         t.send({ type: 'standby' });
         return;
       }
-      const { scenario: s, ruler: r, camera: c, visible: v, focus: f, reach: m, dim: dm, levels: lv } = latest.current;
+      const { scenario: s, ruler: r, camera: c, visible: v, focus: f, reach: m, dim: dm, levels: lv, rolls: rl } = latest.current;
       const id = mapIdFor(s.map.blob);
       t.send({ type: 'map', mapId: id, blob: s.map.blob });
-      t.send({ type: 'scene', mapId: id, scene: toPlayerScene(s, { ruler: r, camera: c, visible: v, focus: f, reach: m, dim: dm, levels: lv }) });
+      t.send({ type: 'scene', mapId: id, scene: toPlayerScene(s, { ruler: r, camera: c, visible: v, focus: f, reach: m, dim: dm, levels: lv, rolls: rl }) });
     };
     const recount = () => {
       const now = Date.now();

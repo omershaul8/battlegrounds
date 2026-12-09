@@ -166,3 +166,34 @@ export function shiftModifier(formula: string, delta: number): string {
   if (mod !== 0) dice.push({ kind: 'mod', sign: mod < 0 ? -1 : 1, value: Math.abs(mod) });
   return formatDice(dice);
 }
+
+/** Dice picked for a pool roll: sides → how many. */
+export type DicePool = Record<number, number>;
+
+/** Pool order on screen and in formulas. */
+export const POOL_SIDES = [4, 6, 8, 10, 12, 20, 100];
+
+/** Add one die to a pool (at most MAX_DICE of a kind). */
+export function addToPool(pool: DicePool, sides: number): DicePool {
+  return { ...pool, [sides]: Math.min(MAX_DICE, (pool[sides] ?? 0) + 1) };
+}
+
+/** Take one die of a kind out of a pool, or all of that kind. */
+export function removeDie(pool: DicePool, sides: number, all = false): DicePool {
+  const next = { ...pool };
+  const n = all ? 0 : (next[sides] ?? 0) - 1;
+  if (n > 0) next[sides] = n;
+  else delete next[sides];
+  return next;
+}
+
+/** Number of dice in a pool. */
+export const poolSize = (pool: DicePool) => Object.values(pool).reduce((s, n) => s + n, 0);
+
+/** A pool plus a modifier as dice notation, e.g. "2d6+1d4+5" (empty pool → ""). */
+export function poolFormula(pool: DicePool, mod = 0): string {
+  const terms: Term[] = POOL_SIDES.filter((s) => pool[s]).map((s) => ({ kind: 'dice', sign: 1, count: pool[s], sides: s }));
+  if (!terms.length) return '';
+  if (mod) terms.push({ kind: 'mod', sign: mod < 0 ? -1 : 1, value: Math.abs(mod) });
+  return formatDice(terms);
+}

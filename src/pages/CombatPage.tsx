@@ -27,7 +27,8 @@ import { DEFAULT_PLAYERS, type Camera, type Scenario, type Template } from '../t
 import { areasAt, difficultCells } from '../lib/areaEffects';
 import { effectiveSpeed, movedFt, reachableCells, reachFootprint } from '../lib/reach';
 import type { MovementReach } from '../lib/renderScene';
-import { tokensPlayersSee } from '../lib/playerView';
+import { tokensPlayersSee, type SharedRoll } from '../lib/playerView';
+import { ROLL_SHOW_MS } from '../components/RollCards';
 import { downloadText, safeName } from '../lib/download';
 import { blobToDataUrl, exportScenario } from '../lib/scenarioIO';
 
@@ -64,11 +65,20 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   }, [mapBlob]);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('rules');
   const [panelWidth, setPanelWidth] = useState(loadPanelWidth);
-  const [diceRequest, setDiceRequest] = useState<{ id: number; formula: string; who: string } | null>(null);
-  const rollInTray = (formula: string, who: string) => {
+  const [diceRequest, setDiceRequest] = useState<{ id: number; formula: string; who: string; tokenId?: string } | null>(null);
+  const rollInTray = (formula: string, who: string, tokenId?: string) => {
     setDiceOpen(true);
-    setDiceRequest({ id: Date.now() + Math.random(), formula, who });
+    setDiceRequest({ id: Date.now() + Math.random(), formula, who, tokenId });
   };
+  // Dice rolls shown on the players screen (the last few), and whether every roll is shared.
+  const [sharedRolls, setSharedRolls] = useState<SharedRoll[]>([]);
+  const [shareAllRolls, setShareAllRolls] = useState(false);
+  // A shared roll is sent for a few seconds only, so a players screen that reconnects later doesn't show it again.
+  useEffect(() => {
+    if (!sharedRolls.length) return;
+    const t = setTimeout(() => setSharedRolls((l) => l.filter((r) => Date.now() - r.id < ROLL_SHOW_MS)), ROLL_SHOW_MS);
+    return () => clearTimeout(t);
+  }, [sharedRolls]);
   /** Damaging areas the creature whose turn just started stands in. */
   const [reminder, setReminder] = useState<{ tokenId: string; name: string; areas: Template[] } | null>(null);
   const api = useRef<CombatApi | null>(null);
@@ -167,7 +177,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   // The conditions popup follows what the DM is pointing at, or else the selected token.
   const [dmHover, setDmHover] = useState<string | null>(null);
   const focus = dmHover ?? (selection?.kind === 'token' ? selection.id : null);
-  const { connected, unsupported, scene: playerScene } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach, vis?.dim ?? null, levels, playersReady);
+  const { connected, unsupported, scene: playerScene } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach, vis?.dim ?? null, levels, playersReady, sharedRolls);
 
   // Remember every creature that has appeared on a connected players screen, so the turn strip keeps its name
   // later. Nothing counts while no players screen is open (e.g. while the DM prepares the map).
@@ -429,7 +439,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
                 <span key={a.id}>
                   {i > 0 && ', '}
                   {a.name?.trim() || `${a.sizeFt} ft ${a.kind}`}: {a.damage!.dice} {a.damage!.type}{' '}
-                  <button className="mini" onClick={() => rollInTray(a.damage!.dice, `${reminder.name} · ${a.name?.trim() || 'area'} (${a.damage!.type})`)}>Roll</button>
+                  <button className="mini" onClick={() => rollInTray(a.damage!.dice, `${reminder.name} · ${a.name?.trim() || 'area'} (${a.damage!.type})`, reminder.tokenId)}>Roll</button>
                 </span>
               ))}
             </span>
@@ -440,7 +450,12 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           <DiceTray
             request={diceRequest}
             who={selection?.kind === 'token' ? scenario.tokens.find((t) => t.id === selection.id)?.name : undefined}
+            whoId={selection?.kind === 'token' ? selection.id : undefined}
             onClose={() => setDiceOpen(false)}
+            split={split}
+            shareAll={shareAllRolls}
+            onShareAll={setShareAllRolls}
+            onShare={(r) => setSharedRolls((list) => [...list.filter((x) => x.id !== r.id), r].slice(-3))}
           />
         )}
         {settingsOpen && (

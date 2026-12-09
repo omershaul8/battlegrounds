@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { cellsInRect, coverAll, mapCellBounds, paintFog, revealAll, tokenUnderFog } from './fog';
 import { toPlayerScene } from './playerView';
+import { parseDice, rollTerms } from './dice';
+
+const seq = (...vals: number[]) => {
+  let i = 0;
+  return () => vals[i++];
+};
 import { newToken } from './scenario';
 import { DEFAULT_GRID, type Scenario, type Template } from '../types';
 
@@ -131,5 +137,23 @@ describe('movement range on the players screen', () => {
     expect(toPlayerScene(scenario({ tokens: [{ ...t, hidden: true }] }), { ruler: null, camera: null, reach }).reach).toBeUndefined();
     const off = scenario({ tokens: [t], players: { followDm: true, shareRuler: true, shareTrails: true, showReach: false } });
     expect(toPlayerScene(off, { ruler: null, camera: null, reach }).reach).toBeUndefined();
+  });
+});
+
+describe('shared dice rolls', () => {
+  it('sends the name players know, never a hidden creature\'s name', () => {
+    const hero = { ...newToken({ name: 'Fighter', color: '#2f6fed', size: 1, x: 0, y: 0 }), id: 'f', playerName: 'Sir Bob' };
+    const lurker = { ...newToken({ name: 'Assassin', color: '#d93a3a', size: 1, x: 3, y: 0 }), id: 'a', hidden: true };
+    const result = rollTerms(parseDice('2d20kh1+5'), seq(4, 17));
+    const s = scenario({ tokens: [hero, lurker] });
+    const scene = toPlayerScene(s, {
+      ruler: null,
+      camera: null,
+      rolls: [{ id: 1, tokenId: 'f', result }, { id: 2, tokenId: 'a', result }, { id: 3, result }],
+    });
+    expect(scene.rolls?.map((r) => r.who)).toEqual(['Sir Bob', 'DM', 'DM']);
+    expect(JSON.stringify(scene.rolls)).not.toContain('Assassin');
+    expect(scene.rolls?.[0]).toMatchObject({ total: 22, mod: 5, dice: [{ sides: 20, value: 4, kept: false }, { sides: 20, value: 17, kept: true }] });
+    expect(toPlayerScene(s, { ruler: null, camera: null }).rolls).toBeUndefined();
   });
 });

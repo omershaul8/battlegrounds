@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DiceError, addDie, applyAdvantage, cryptoDie, formatDice, parseDice, rollTerms, shiftModifier } from './dice';
+import { DiceError, addDie, addToPool, applyAdvantage, cryptoDie, formatDice, parseDice, poolFormula, poolSize, removeDie, rollTerms, shiftModifier } from './dice';
 
 /** Die that returns the given values in order. */
 const seq = (...vals: number[]) => {
@@ -79,5 +79,21 @@ describe('formula builder', () => {
     expect(shiftModifier('1d20', 1)).toBe('1d20 + 1');
     expect(shiftModifier('1d20+1', -2)).toBe('1d20 - 1');
     expect(shiftModifier('1d20+1', -1)).toBe('1d20');
+  });
+});
+
+describe('dice pools', () => {
+  it('adds, removes one, removes a kind, and writes the formula', () => {
+    let p = addToPool(addToPool(addToPool({}, 6), 6), 4);
+    expect(poolSize(p)).toBe(3);
+    expect(poolFormula(p, 5)).toBe('1d4 + 2d6 + 5');
+    expect(poolFormula(p, -1)).toBe('1d4 + 2d6 - 1');
+    p = removeDie(p, 6);
+    expect(p).toEqual({ 4: 1, 6: 1 });
+    p = removeDie(p, 4, true);
+    expect(p).toEqual({ 6: 1 });
+    expect(poolFormula(removeDie(p, 6), 3)).toBe('');
+    const parsed = parseDice(poolFormula({ 20: 1, 100: 2 }, 2));
+    expect(parsed).toHaveLength(3);
   });
 });

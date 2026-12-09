@@ -199,7 +199,7 @@ export default function ToolBar(props: Props) {
         <button onClick={onRedo} disabled={!canRedo} title="Redo (Ctrl+Y)">Redo</button>
       </div>
       <div className="group">
-        <button className={diceOpen ? 'active' : ''} aria-pressed={diceOpen} title="Dice roller (D)" onClick={onDice}>
+        <button id="dice-button" className={diceOpen ? 'active' : ''} aria-pressed={diceOpen} title="Dice roller (D)" onClick={onDice}>
           Dice <kbd>D</kbd>
         </button>
         <button id="settings-button" className={settingsOpen ? 'active' : ''} aria-pressed={settingsOpen} title="Settings: rules, lighting, elevation, players, file (S)" onClick={onSettings}>

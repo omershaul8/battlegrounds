@@ -9,6 +9,7 @@ import { HEARTBEAT_MS, TIMEOUT_MS } from '../sync/transport';
 import { uid } from '../lib/scenario';
 import TurnStrip from '../components/TurnStrip';
 import LoadingScreen from '../components/LoadingScreen';
+import RollCards from '../components/RollCards';
 
 type Status = 'waiting' | 'standby' | 'live' | 'lost' | 'unsupported';
 
@@ -190,6 +191,7 @@ export default function PlayersPage() {
       )}
       {ready && status === 'live' && <span className="players-badge">Players view</span>}
       {ready && scene.initiative && scene.initiative.entries.length > 0 && <TurnStrip initiative={scene.initiative} />}
+      {ready && <RollCards rolls={scene.rolls} />}
       {/* Controls hide in full screen so the TV only shows the map. */}
       {!isFullscreen && (
         <div className="players-controls">

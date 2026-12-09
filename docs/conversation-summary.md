@@ -77,8 +77,18 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - **Conditions**: 15 standard 5e + exhaustion levels 1–6 + extras (Concentrating, Bloodied, Dead, Hidden, Blessed,
   Hasted, Burning) + custom; icon badges on the rim, popup with names on hover/select; optional **rounds**
   duration ("Poisoned · 2 rds") that counts down at the start of that creature's turns.
-- **Dice** (D): tray with d4–d100 buttons, notation `2d6+3`, `4d6kh3`, advantage/disadvantage, nat 20/1,
-  rolls labelled with the selected token, last 30 rolls in localStorage, crypto RNG.
+- **Dice** (D, v1.48 quick-roll popover, chosen from 4 mockups; `DiceTray.tsx`, `DieIcon.tsx`): glass popover under the
+  toolbar's `#dice-button` (measured, arrow; fixed to the bottom on phones). Die grid d4 d6 d8 d10 / d12 [wide d20] d%
+  (SVG polyhedra). Click = roll that die now (+ Mod, Dis/Normal/Adv for d20); **Shift-click, right-click or hold** adds
+  to a **pool** (count badges; once a pool exists every click adds); pool chips `2d6 − ✕` (remove one / that kind),
+  "Roll 2d6 + 1d4 + 5", Clear. Helpers in `dice.ts`: `addToPool`, `removeDie`, `poolSize`, `poolFormula`. Result: total
+  big, die chips (dropped struck), nat 20 green / nat 1 red. Formula input (`parseDice`, e.g. `4d6kh3`), Earlier rolls
+  (fold-out, last 30 in localStorage, ↻), area-damage `request` (with `tokenId`). Crypto RNG.
+- **Shared rolls** (split): result button **Show players** and footer switch **Share all rolls** (`shareAllRolls`, off
+  by default). `CombatPage.sharedRolls` (last 3, pruned after `ROLL_SHOW_MS` = 8 s) → `usePlayersBroadcast(…, rolls)` →
+  `toPlayerScene` ui `rolls` → `PlayerScene.rolls` (`toPlayerRoll`: who = name players know, "DM" for hidden tokens
+  or no token; dice + mod + natural). Only while Ready. Players screen `RollCards.tsx`: bottom-right glass cards, up to
+  3, fade after 8 s.
 - **Undo/redo** covers tokens, templates, fog, walls, combat. Autosave to IndexedDB (`keyval-store` /
   `battlegrounds:scenario`), flushed on pagehide/hashchange. Save file / Copy JSON / Open file.
 - **Initiative**: Start combat (adds everyone, forgets "discovered"), type players' rolls, Roll for monsters
@@ -217,7 +227,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - `.github/workflows/pages.yml` – test, build, deploy on push to `main`.
 
 ## Testing approach
-- `npm test` (Vitest, ~153 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
+- `npm test` (Vitest, ~155 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
   (preinstalled Chromium; `NODE_PATH=$(npm root -g)`), driving `npx vite --port 5173`; two pages in one browser
   context test split screen (a test BroadcastChannel listener captures `scene` messages). Scratchpad scripts may
   be gone in a new session; recreate as needed. The test map was a generated 1000×700 PNG with a 70 px grid at
@@ -236,7 +246,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 
 ## Current state (2026-12-06)
 - Everything up to v1.47 is pushed and deployed: v1.45 (players loading screen, task #31), v1.46 (12 more tips,
-  20 s cycle, task #38), v1.47 (this summary).
+  20 s cycle, task #38), v1.47 (this summary). Not pushed yet: v1.48 (dice quick-roll popover + shared rolls, task #42).
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
   add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #29 player privacy, #39 user management (owner approves users), #40 auto save to

@@ -4,6 +4,7 @@ import { effectiveFog } from './vision';
 import { lightsInSight } from './lighting';
 import { isParty } from './initiative';
 import type { MovementReach } from './renderScene';
+import type { RollResult } from './dice';
 
 /** Everything the players screen needs to draw, with DM-only information removed. */
 export interface PlayerScene {
@@ -29,6 +30,42 @@ export interface PlayerScene {
   dimCells?: string[];
   /** Light sources players can see: lit ones in a party member's sight, unlit ones on seen squares. */
   lights?: MapLight[];
+  /** Dice rolls the DM chose to show players, newest last. */
+  rolls?: PlayerRoll[];
+}
+
+/** A roll the DM shared (DM side): the full result and who rolled it. */
+export interface SharedRoll {
+  id: number;
+  /** Token that rolled, if any. */
+  tokenId?: string;
+  result: RollResult;
+}
+
+/** A shared roll as players see it. */
+export interface PlayerRoll {
+  id: number;
+  /** The name players know, or "DM" for hidden creatures and rolls without a token. */
+  who: string;
+  formula: string;
+  total: number;
+  dice: { sides: number; value: number; kept: boolean }[];
+  /** Sum of the constant modifiers. */
+  mod: number;
+  natural?: 20 | 1;
+}
+
+/** What players may see of a shared roll. */
+export function toPlayerRoll(r: SharedRoll, tokens: Token[]): PlayerRoll {
+  const t = r.tokenId ? tokens.find((x) => x.id === r.tokenId) : undefined;
+  const who = t && !t.hidden ? t.playerName?.trim() || t.name : 'DM';
+  const dice: PlayerRoll['dice'] = [];
+  let mod = 0;
+  for (const term of r.result.terms) {
+    if (term.kind === 'mod') mod += term.sign * term.value;
+    else for (const d of term.rolls) dice.push({ sides: term.sides, value: d.value, kept: d.kept });
+  }
+  return { id: r.id, who, formula: r.result.formula, total: r.result.total, dice, mod, ...(r.result.natural ? { natural: r.result.natural } : {}) };
 }
 
 export interface PlayerInitiative {
@@ -78,7 +115,7 @@ export function tokensPlayersSee(s: Scenario, visible: Set<string> | null, level
 
 export function toPlayerScene(
   s: Scenario,
-  ui: { ruler: Ruler | null; camera: Camera | null; visible?: Set<string> | null; focus?: string | null; reach?: MovementReach | null; dim?: Set<string> | null; levels?: Map<string, LightLevel> | null },
+  ui: { ruler: Ruler | null; camera: Camera | null; visible?: Set<string> | null; focus?: string | null; reach?: MovementReach | null; dim?: Set<string> | null; levels?: Map<string, LightLevel> | null; rolls?: SharedRoll[] | null },
 ): PlayerScene {
   const players = { ...DEFAULT_PLAYERS, ...s.players };
   const fog = effectiveFog(s.fog ?? NO_FOG, ui.visible ?? null, ui.levels ?? null);
@@ -155,6 +192,7 @@ export function toPlayerScene(
     ...(s.climbCost === false ? { climbCost: false } : {}),
     ...(s.elevationMode ? { elevationMode: s.elevationMode } : {}),
     ...(reach ? { reach } : {}),
+    ...(ui.rolls?.length ? { rolls: ui.rolls.map((r) => toPlayerRoll(r, s.tokens)) } : {}),
     ...(fog.enabled && fog.vision && ui.dim?.size ? { dimCells: [...ui.dim] } : {}),
     ...(lights?.length ? { lights } : {}),
   };
