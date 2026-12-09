@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { TIPS, nextTip } from './tips';
 
 describe('loading tips', () => {
-  it('has 20 tips, none empty or repeated', () => {
-    expect(TIPS).toHaveLength(20);
+  it('has 32 tips, none empty or repeated', () => {
+    expect(TIPS).toHaveLength(32);
     expect(TIPS.every((t) => t.trim().length > 0)).toBe(true);
     expect(new Set(TIPS).size).toBe(TIPS.length);
   });

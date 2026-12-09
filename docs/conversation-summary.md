@@ -112,8 +112,8 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   centre with `freeSpotNear`; one undo step. Scenario and token files reject each other with a clear message.
   `src/lib/download.ts` (`downloadText`, `safeName`) shared with Save file.
 - **Players loading screen** (v1.45, task #31): `LoadingScreen.tsx` (picture `src/assets/loading.webp`, a normal asset on Pages;
-  `scripts/build-artifact.mjs` embeds image assets as data URLs so the artifact stays one file; slow zoom; title + status + dots; tip band rotating every 15 s
-  from 20 tips in `src/lib/tips.ts`, `nextTip` never repeats). Shown on `#players` while waiting, in **standby**, or
+  `scripts/build-artifact.mjs` embeds image assets as data URLs so the artifact stays one file; slow zoom; title + status + dots; tip band rotating every 20 s
+  from 32 tips (20 silly/pointless + 12 D&D in-jokes, v1.46) in `src/lib/tips.ts`, `nextTip` never repeats). Shown on `#players` while waiting, in **standby**, or
   when the DM screen is lost (the last picture is no longer kept). DM sidebar strip: toggle `#players-ready`
   ("Players see the loading screen · Show the map" / "Players see the map · Show loading screen"), state
   `playersReady` in `CombatPage` — starts off, resets when the map blob changes (another scenario), not saved. While
@@ -236,7 +236,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 
 ## Current state (2026-12-06)
 - Everything up to v1.44 is pushed and deployed: v1.41 (sidebar redesign, Settings drawer, Midnight glass theme;
-  task #28), v1.42 (selected-state fix, task #36), v1.43 (token files, task #37), v1.44 (this summary). Not pushed yet: v1.45 (players loading screen, task #31).
+  task #28), v1.42 (selected-state fix, task #36), v1.43 (token files, task #37), v1.44 (this summary). Not pushed yet: v1.45 (players loading screen, task #31), v1.46 (12 more tips, 20 s cycle).
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
   add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #29 player privacy; ideas #30–33 added by the user.

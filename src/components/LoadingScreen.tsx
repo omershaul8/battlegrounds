@@ -4,7 +4,7 @@ import { nextTip } from '../lib/tips';
 import { APP_VERSION } from '../version';
 
 /** How long each tip stays before the next one fades in. */
-export const TIP_MS = 15000;
+export const TIP_MS = 20000;
 
 interface Props {
   /** The main status line, e.g. "The DM is preparing the battlefield…". */

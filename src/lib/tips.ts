@@ -20,6 +20,19 @@ export const TIPS: readonly string[] = [
   'Remember to blink.',
   'This is a tip. It is not a very good one.',
   'Swords are pointy at one end. Find out which.',
+  // D&D in-jokes
+  'A natural 1 is just the dice being honest.',
+  'Before you say "I cast Fireball", check where the party is standing.',
+  "The DM's screen is not hiding anything. The DM's screen is hiding everything.",
+  "You can't long rest in the dragon's lair. You can try. Once.",
+  'The barbarian can rage at the door. The door does not care.',
+  'Every innkeeper knows a rumour. Every rumour knows a dungeon.',
+  '"I check for traps," said no one, right before the trap.',
+  'The paladin\'s oath says no. The warlock\'s patron says "interesting".',
+  'Never ask the DM "what could possibly go wrong?" They will answer.',
+  'When the DM asks "Are you sure?", you are not sure.',
+  'Rolling Stealth in plate armour is a bold, loud choice.',
+  'Hit points are just a suggestion until they reach zero.',
 ];
 
 /** A random tip, never the same as `prev`. */
