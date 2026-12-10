@@ -24,9 +24,28 @@ A browser tool (Vite + React 18 + TypeScript, no backend) for illustrating D&D 5
 **Version** shown next to the title ("Battlegrounds v1.N", also on the players waiting screen): N = number of
 commits, worked out at build time in `vite.config.ts` (+1 when building uncommitted changes, so the artifact preview
 matches the commit it becomes); `src/version.ts`. The Pages workflow checks out full history (`fetch-depth: 0`).
-Hash routes: `#start` (mode chooser), `#setup` (map & grid), `#combat`, `#players` (players screen).
+Hash routes: `#welcome`, `#campaigns`, `#campaign/<id>`, `#setup` (map & grid), `#combat`, `#players` (players screen);
+old `#start` → `#campaigns`.
 
-### Modes (start screen, changeable from the top-bar pill; stored in localStorage `battlegrounds:mode`)
+### Campaigns (v1.50, task #43 step 1; Google sign-in + Drive is step 2)
+- **Flow**: Welcome (`WelcomePage.tsx`: picture background, "Sign in with Google" disabled "Coming next", `#continue-local`;
+  localStorage `battlegrounds:welcomed`) → Campaigns (`CampaignsPage.tsx`: cards with cover thumb, scenarios count,
+  last played, ▶ Continue / Open, ⋯ Rename / Delete with inline confirm, New campaign card, "Local only" chip) →
+  Campaign page (`CampaignPage.tsx`: editable name, Continue card, mode cards "How are you playing?", Scenarios list
+  with Play and ⋯ Rename / Duplicate / Use its party for the campaign / Delete, "+ New scenario from a map", "Open a
+  scenario file…" (imports without the party), Party list with Load a token file… / Clear). Header crumbs
+  Campaigns › campaign › scenario; tabs only in setup/combat; the mode pill links to the campaign page.
+- **Model** `src/lib/campaigns.ts` (Campaign {scenarios: ScenarioRef[], party: SavedToken[], lastPlayed}), tests in
+  `campaigns.test.ts`. New scenarios get the party via `addParty` (`planTokenLoad`/`applyTokenLoad`).
+- **Storage** `src/storage/localStore.ts`: IndexedDB `battlegrounds:campaigns` (index) and `battlegrounds:scn:<id>`
+  (scenario with map blob); localStorage `battlegrounds:active` {campaignId, scenarioId}. First load migrates the old
+  `battlegrounds:scenario` into "My campaign" (old key kept as a backup). Thumbnails `src/lib/thumb.ts` (webp 320 px).
+- `useCampaigns` (list, saved on every change); `useScenario` now has `activeId` and `open(id|null, s?)`, autosave
+  writes to the id captured at the time. `StartPage` removed; its cards are `src/components/ModeCards.tsx`.
+- e2e scripts use a scratchpad `start.cjs` helper (welcome → campaign → mode → map) and read
+  `battlegrounds:scn:<active id>`.
+
+### Modes (chosen on the campaign page, changeable from the top-bar pill; stored in localStorage `battlegrounds:mode`)
 - **One screen**: everything visible, no player-visibility controls.
 - **Split screen**: DM screen + a players window (`#players`, e.g. on a TV) synced with BroadcastChannel.
 - **Remote players**: shown as "Coming next" (not built).
@@ -227,7 +246,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - `.github/workflows/pages.yml` – test, build, deploy on push to `main`.
 
 ## Testing approach
-- `npm test` (Vitest, ~155 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
+- `npm test` (Vitest, ~159 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
   (preinstalled Chromium; `NODE_PATH=$(npm root -g)`), driving `npx vite --port 5173`; two pages in one browser
   context test split screen (a test BroadcastChannel listener captures `scene` messages). Scratchpad scripts may
   be gone in a new session; recreate as needed. The test map was a generated 1000×700 PNG with a 70 px grid at
@@ -244,9 +263,17 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Icons from game-icons.net (CC BY 3.0): keep the credit (sidebar + README).
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
-## Current state (2026-12-06)
-- Everything up to v1.49 is pushed and deployed: v1.48 (dice quick-roll popover + shared rolls, task #42),
-  v1.49 (this summary).
+## Current state (2026-12-10)
+- Everything up to v1.49 is pushed and deployed. v1.50 (campaigns, locally: task #43 step 1) is committed locally,
+  not pushed.
+- **Next: step 2 (v1.51)** of the approved plan (`/root/.claude/plans/sharded-greeting-coral.md` in the old session):
+  `src/config.ts` (Google OAuth client ID, user creates it: consent screen in Testing mode, test users = allow-list
+  for #39, origins `https://omershaul8.github.io` + `http://localhost:5173`), `googleAuth.ts` (GIS token client,
+  scope `drive.file`), `driveStore.ts` (visible `Battlegrounds/<campaign>/` folders: campaign.json,
+  `<scenario>.scenario.json` without the map + `mapFileId`, map image uploaded once; newer-on-Drive wins on open),
+  `syncedStore.ts` (local at once, Drive every 10 s of changes + on switch + pagehide), Drive status badge, user chip,
+  "Upload to Drive" for local campaigns, `docs/google-setup.md`, fake-fetch tests, dev-only `?fakeDrive`. Sign-in
+  can't work in the artifact preview or be tested from the sandbox.
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
   add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #29 player privacy, #39 user management (owner approves users), #40 auto save to

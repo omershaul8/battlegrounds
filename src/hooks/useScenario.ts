@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Combat, FogState, LightLevel, MapLight, Scenario, Template, Token, Wall } from '../types';
-import { clearScenario, loadScenario, saveScenario } from '../lib/storage';
+import { loadScenarioById, saveScenarioById } from '../storage/localStore';
 
 interface Snapshot {
   tokens: Token[];
@@ -15,10 +15,16 @@ interface Snapshot {
 
 const LIMIT = 200;
 
-/** Current scenario with autosave and undo/redo over tokens, templates, fog, walls, combat and elevation. */
+/**
+ * The open scenario (one map of a campaign) with autosave and undo/redo over tokens, templates, fog, walls, combat,
+ * elevation and lights. `open(id)` switches scenarios; saves go to the scenario they were made in.
+ */
 export function useScenario() {
   const [scenario, setScenario] = useState<Scenario | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  /** Opening a scenario (loading it from storage). */
+  const [opening, setOpening] = useState(false);
+  const idRef = useRef<string | null>(null);
   const [counts, setCounts] = useState({ past: 0, future: 0 });
   const past = useRef<Snapshot[]>([]);
   const future = useRef<Snapshot[]>([]);
@@ -27,30 +33,23 @@ export function useScenario() {
 
   const sync = () => setCounts({ past: past.current.length, future: future.current.length });
 
-  useEffect(() => {
-    loadScenario()
-      .then((s) => s && setScenario(s))
-      .catch(() => {})
-      .finally(() => setLoaded(true));
-  }, []);
-
   // Debounced autosave, flushed right away when the page is about to go away
-  // (closing, reloading, or switching this window to the players screen).
-  const unsaved = useRef<Scenario | null>(null);
+  // (closing, reloading, or switching this window to the players screen) or another scenario opens.
+  const unsaved = useRef<{ id: string; s: Scenario } | null>(null);
+  const flushNow = () => {
+    const u = unsaved.current;
+    unsaved.current = null;
+    if (u) saveScenarioById(u.id, u.s).catch(() => {});
+  };
   useEffect(() => {
-    if (!loaded || !scenario) return;
-    unsaved.current = scenario;
-    const t = setTimeout(() => {
-      unsaved.current = null;
-      saveScenario(scenario).catch(() => {});
-    }, 300);
+    const id = idRef.current;
+    if (!scenario || !id) return;
+    unsaved.current = { id, s: scenario };
+    const t = setTimeout(flushNow, 300);
     return () => clearTimeout(t);
-  }, [scenario, loaded]);
+  }, [scenario]);
   useEffect(() => {
-    const flush = () => {
-      if (unsaved.current) saveScenario(unsaved.current).catch(() => {});
-      unsaved.current = null;
-    };
+    const flush = flushNow;
     window.addEventListener('pagehide', flush);
     window.addEventListener('hashchange', flush);
     return () => {
@@ -125,25 +124,35 @@ export function useScenario() {
     sync();
   }, []);
 
-  /** Load a whole new scenario (new map or imported file). Clears history. */
-  const replace = useCallback((s: Scenario) => {
+  /**
+   * Open scenario `id` (or close with null). With `s` it is a new scenario to start from (it is saved under `id`);
+   * otherwise it is loaded from storage. Clears undo history.
+   */
+  const open = useCallback(async (id: string | null, s?: Scenario) => {
+    flushNow();
+    idRef.current = id;
+    setActiveId(id);
     past.current = [];
     future.current = [];
     sync();
-    setScenario(s);
-  }, []);
-
-  const clear = useCallback(async () => {
-    past.current = [];
-    future.current = [];
-    sync();
+    if (!id) return setScenario(null);
+    if (s) {
+      setScenario(s);
+      await saveScenarioById(id, s).catch(() => {});
+      return;
+    }
+    setOpening(true);
     setScenario(null);
-    await clearScenario().catch(() => {});
+    const loaded = await loadScenarioById(id).catch(() => undefined);
+    if (idRef.current === id) setScenario(loaded ?? null);
+    setOpening(false);
   }, []);
 
   return {
     scenario,
-    loaded,
+    activeId,
+    opening,
+    open,
     update,
     change,
     checkpoint,
@@ -152,8 +161,6 @@ export function useScenario() {
     redo,
     canUndo: counts.past > 0,
     canRedo: counts.future > 0,
-    replace,
-    clear,
   };
 }
 

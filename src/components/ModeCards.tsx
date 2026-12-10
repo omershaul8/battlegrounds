@@ -1,11 +1,6 @@
 import { MODES, type Mode } from '../lib/settings';
 
-interface Props {
-  current: Mode | null;
-  onChoose: (m: Mode) => void;
-}
-
-function ModeArt({ mode }: { mode: Mode }) {
+export function ModeArt({ mode }: { mode: Mode }) {
   // Small line drawings of the table setup for each mode.
   const screen = (x: number, y: number, w: number, h: number, label?: string) => (
     <g>
@@ -38,33 +33,29 @@ function ModeArt({ mode }: { mode: Mode }) {
   );
 }
 
-export default function StartPage({ current, onChoose }: Props) {
+/** One screen / Split screen / Remote players, as cards with a small drawing. */
+export default function ModeCards({ current, onChoose, compact }: { current: Mode | null; onChoose: (m: Mode) => void; compact?: boolean }) {
   return (
-    <div className="start">
-      <div className="start-inner">
-        <h2>How are you playing today?</h2>
-        <p className="hint">You can change this later from the top bar. Your map and tokens stay the same.</p>
-        <div className="mode-cards">
-          {MODES.map((m) => (
-            <button
-              type="button"
-              key={m.id}
-              className={`mode-card${current === m.id ? ' on' : ''}`}
-              disabled={!m.available}
-              aria-pressed={current === m.id}
-              onClick={() => onChoose(m.id)}
-            >
-              <ModeArt mode={m.id} />
-              <span className="mode-title">
-                {m.title}
-                {!m.available && <span className="soon">Coming next</span>}
-                {current === m.id && <span className="current">Current</span>}
-              </span>
-              <span className="mode-summary">{m.summary}</span>
-            </button>
-          ))}
-        </div>
-      </div>
+    <div className={`mode-cards${compact ? ' compact' : ''}`} role="radiogroup" aria-label="How are you playing?">
+      {MODES.map((m) => (
+        <button
+          type="button"
+          key={m.id}
+          role="radio"
+          id={`mode-${m.id}`}
+          className={`mode-card${current === m.id ? ' on' : ''}`}
+          disabled={!m.available}
+          aria-checked={current === m.id}
+          onClick={() => onChoose(m.id)}
+        >
+          <ModeArt mode={m.id} />
+          <span className="mode-title">
+            {m.title}
+            {!m.available && <span className="soon">Coming next</span>}
+          </span>
+          {!compact && <span className="mode-summary">{m.summary}</span>}
+        </button>
+      ))}
     </div>
   );
 }
