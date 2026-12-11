@@ -62,7 +62,7 @@ export default function PerfOverlay() {
       ))}
       <div>long tasks: {longTasks.current.count} ({longTasks.current.ms.toFixed(0)} ms)</div>
       <div>{browser} · screen ×{window.devicePixelRatio} · {window.innerWidth}×{window.innerHeight}</div>
-      <div className="perf-hint">Turn off: add ?perf=off to the address</div>
+      <div className="perf-hint">Turn off: untick “Show the performance readout” (Map &amp; grid page, or Settings › File)</div>
     </div>
   );
 }

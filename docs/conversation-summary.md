@@ -93,7 +93,8 @@ about the map centre; the page never zooms. v1.61: the smaller copies tiles are 
 level, tiles, long tasks, browser and screen. v1.63: root `ErrorScreen.tsx` (error boundary in `main.tsx`) shows the
 error text + Reload / Back to campaigns / Turn off the performance readout instead of a white page (the user saw a white
 page opening `?perf` on the website; not reproduced locally). v1.64: Ctrl+Alt+P did nothing without `?perf` in the
-address (`location.replace` to the same URL with a hash doesn't reload) — now reloads; key listener in capture phase. Align a 5 ft grid: square size, offset, drag grid, two-point
+address (`location.replace` to the same URL with a hash doesn't reload) — now reloads; key listener in capture phase. v1.66: the user still couldn't turn it on, so a checkbox "Show the performance readout"
+(`#perf-toggle` in Settings › File › Troubleshooting, `#perf-toggle-setup` at the bottom of the Map & grid controls). Align a 5 ft grid: square size, offset, drag grid, two-point
 calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image pixels; tokens etc. in grid cells.
 
 ### Combat (page 2)
