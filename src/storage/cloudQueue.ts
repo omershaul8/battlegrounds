@@ -30,8 +30,8 @@ export interface QueueDeps {
   loadScenario: (id: string) => Promise<Scenario | undefined>;
   saveScenario: (id: string, s: Scenario) => Promise<void>;
   onStatus: (s: CloudStatus) => void;
-  /** Seconds to wait before sending (default 10). */
-  delayMs?: number;
+  /** How often changes are sent, in ms (default 10 s). */
+  periodMs?: number;
   store?: { load: () => Pending; save: (p: Pending) => void; versions: () => Record<string, string>; saveVersions: (v: Record<string, string>) => void };
 }
 
@@ -63,16 +63,18 @@ export const retryDelay = (attempt: number) => Math.min(120_000, 10_000 * 2 ** M
 const transient = (e: unknown) => e instanceof DriveError && (e.status === 0 || e.status === 429 || e.status === 403 || e.status >= 500);
 
 /**
- * Sends campaign and scenario changes to Drive: at most every 10 s while the DM keeps changing things, at once on
- * `flush()` (switching scenario, leaving the page), and again after a failure.
+ * Sends campaign and scenario changes to Drive on a fixed beat: every 10 s it sends whatever changed since the last
+ * send (changes themselves never trigger a send). `flush()` sends at once: Retry now, signing out, and leaving the
+ * tab or closing the page (so the last changes aren't left behind). After a failure it waits longer (10 s → 2 min).
  */
 export class CloudQueue {
   pending: Pending;
   private versions: Record<string, string>;
-  private timer: ReturnType<typeof setTimeout> | null = null;
+  private beat: ReturnType<typeof setInterval> | null = null;
   private running = false;
-  private again = false;
   private attempt = 0;
+  /** After a network failure: no send before this time. */
+  private retryAt = 0;
   private status: CloudStatus = { state: 'off' };
   private store: NonNullable<QueueDeps['store']>;
 
@@ -104,12 +106,25 @@ export class CloudQueue {
     this.store.saveVersions(this.versions);
   }
 
-  /** Show the right badge for the current sign-in, and send anything left from last time. */
+  /** Start the 10-second beat. */
+  start() {
+    this.beat ??= setInterval(() => this.tick(), this.d.periodMs ?? 10_000);
+  }
+  stop() {
+    if (this.beat) clearInterval(this.beat);
+    this.beat = null;
+  }
+  private tick() {
+    if (!this.hasPending || this.running || Date.now() < this.retryAt) return;
+    void this.run();
+  }
+
+  /** Show the right badge for the current sign-in (changes left from last time go out on the next beat). */
   resume() {
+    this.retryAt = 0;
     if (!this.d.account()) return this.set({ state: 'off' });
     if (!this.d.sync()) return this.set({ state: 'reconnect' });
-    if (this.hasPending) this.schedule(0);
-    else this.set({ state: 'saved', at: this.status.at });
+    this.set(this.hasPending ? { state: 'pending', at: this.status.at } : { state: 'saved', at: this.status.at });
   }
 
   markCampaign(id: string, at = Date.now()) {
@@ -127,46 +142,20 @@ export class CloudQueue {
     this.changed();
   }
 
+  /** Remember the change (also for the next visit); it goes out on the next beat. */
   private changed() {
     this.persist();
-    if (!this.d.account()) return;
-    if (this.status.state !== 'saving' && this.status.state !== 'offline' && this.status.state !== 'reconnect') this.set({ state: 'pending', at: this.status.at });
-    this.schedule(this.d.delayMs ?? 10_000);
-  }
-
-  /** Send in `ms` unless a send is already planned sooner (so constant changes still go out every 10 s). */
-  private schedule(ms: number) {
-    if (this.running) {
-      this.again = true;
-      return;
-    }
-    if (this.timer && ms > 0) return;
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      void this.run();
-    }, ms);
+    if (this.d.account() && (this.status.state === 'saved' || this.status.state === 'off')) this.set({ state: 'pending', at: this.status.at });
   }
 
   /** Send now. */
   flush(): Promise<void> {
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
+    this.retryAt = 0;
     return this.run();
   }
 
-  stop() {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
-  }
-
   private async run(): Promise<void> {
-    if (this.running) {
-      this.again = true;
-      return;
-    }
+    if (this.running) return;
     const account = this.d.account();
     const sync = this.d.sync();
     if (!account) return this.set({ state: 'off' });
@@ -219,24 +208,18 @@ export class CloudQueue {
         this.persist();
       }
       this.attempt = 0;
+      this.retryAt = 0;
       this.set({ state: this.hasPendingFor(account) ? 'pending' : 'saved', at: Date.now() });
     } catch (e) {
       this.persist();
       if (e instanceof AuthError) this.set({ state: 'reconnect', at: this.status.at });
       else if (transient(e)) {
         this.attempt++;
+        this.retryAt = Date.now() + retryDelay(this.attempt) - 500;
         this.set({ state: 'offline', at: this.status.at, message: e instanceof Error ? e.message : undefined });
-        this.timer = setTimeout(() => {
-          this.timer = null;
-          void this.run();
-        }, retryDelay(this.attempt));
       } else this.set({ state: 'error', at: this.status.at, message: e instanceof Error ? e.message : String(e) });
     } finally {
       this.running = false;
-      if (this.again) {
-        this.again = false;
-        if (!this.timer && this.status.state !== 'reconnect') this.schedule(0);
-      }
     }
   }
 

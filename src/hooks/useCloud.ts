@@ -50,8 +50,10 @@ export function useCloud(deps: Deps) {
     return () => clearTimeout(t);
   }, [queue, user, tick]);
 
-  // Send right away when the DM leaves the tab or closes the page (best effort; unsent changes go next visit).
+  // Send every 10 s, and right away when the DM leaves the tab or closes the page (best effort; anything unsent
+  // goes on the next visit).
   useEffect(() => {
+    queue.start();
     const now = () => {
       if (queue.hasPending) void queue.flush();
     };

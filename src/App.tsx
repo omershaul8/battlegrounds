@@ -184,7 +184,6 @@ export default function App() {
     if (!c || !ref) return;
     setStatus('');
     if (store.activeId !== scenarioId) {
-      if (cloud.queue.hasPending) void cloud.queue.flush();
       let note = '';
       if (c.drive && cloud.connected && ref.drive?.jsonId) {
         setLoadingDrive(ref.name);
@@ -229,7 +228,6 @@ export default function App() {
   const uploadToDrive = (campaignId: string) => {
     if (!cloud.account) return;
     camps.edit(campaignId, (c) => (c.drive ? c : { ...c, drive: { account: cloud.account! } }));
-    setTimeout(() => void cloud.queue.flush(), 300);
   };
 
   const newFromMap = async (campaignId: string, file: File) => {
@@ -242,7 +240,6 @@ export default function App() {
       return setStatus(`This browser couldn't open “${file.name}” (${mb} MB). It may be damaged or too large; try saving a smaller copy (for example under 8000 × 8000 pixels) or as JPG/WebP.`);
     }
     try {
-      if (cloud.queue.hasPending) void cloud.queue.flush();
       const { id, scenario: s } = await camps.addScenario(campaignId, newScenario(file.name, file, { ...DEFAULT_GRID }));
       setActive({ campaignId, scenarioId: id });
       camps.edit(campaignId, (c) => markPlayed(c, id));

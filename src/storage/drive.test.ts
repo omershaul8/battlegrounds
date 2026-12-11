@@ -93,8 +93,8 @@ describe('CloudQueue', () => {
   let statuses: CloudStatus[];
   let store: { p: Pending; v: Record<string, string> };
 
-  const queue = (account: string | null = ME) =>
-    new CloudQueue({
+  const queue = (account: string | null = ME) => {
+    const q = new CloudQueue({
       sync: () => (token.value ? sync : null),
       account: () => account,
       getCampaign: (id) => campaigns.find((c) => c.id === id),
@@ -104,6 +104,9 @@ describe('CloudQueue', () => {
       onStatus: (s) => statuses.push(s),
       store: { load: () => store.p, save: (p) => { store.p = p; }, versions: () => store.v, saveVersions: (v) => { store.v = v; } },
     });
+    q.start();
+    return q;
+  };
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -117,7 +120,7 @@ describe('CloudQueue', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('waits 10 s, sends everything in one go, and keeps sending at most every 10 s', async () => {
+  it('sends on a 10-second beat, not on each change', async () => {
     const q = queue();
     const c = campaigns[0];
     q.markScenario(c.id, c.scenarios[0].id);
@@ -125,7 +128,7 @@ describe('CloudQueue', () => {
     expect(statuses.at(-1)?.state).toBe('pending');
     await vi.advanceTimersByTimeAsync(9_000);
     expect(fake.calls).toHaveLength(0);
-    q.markScenario(c.id, c.scenarios[0].id); // another change doesn't push the send back
+    q.markScenario(c.id, c.scenarios[0].id); // changes don't send or move the beat
     await vi.advanceTimersByTimeAsync(1_500);
     expect(statuses.at(-1)?.state).toBe('saved');
     expect(campaigns[0].drive?.folderId).toBeTruthy();
@@ -157,7 +160,8 @@ describe('CloudQueue', () => {
     expect(statuses.at(-1)?.state).toBe('reconnect');
     token.value = 'tok2';
     q.resume();
-    await vi.advanceTimersByTimeAsync(10);
+    expect(statuses.at(-1)?.state).toBe('pending');
+    await vi.advanceTimersByTimeAsync(10_100);
     expect(statuses.at(-1)?.state).toBe('saved');
     expect(campaigns[0].drive?.fileId).toBeTruthy();
   });

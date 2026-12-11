@@ -52,8 +52,9 @@ old `#start` → `#campaigns`.
   `<scenario>.scenario.json` without the map, `<scenario>.map.<ext>`; files found by appProperties bg=root,
   bgCampaign, bgKind, bgScenario; map re-uploaded only when `mapKey` (name:size) changes; recreates files deleted in
   Drive), `cloudQueue.ts` (`CloudQueue`: pending campaigns/scenarios/trash in localStorage `battlegrounds:drivePending`,
-  known file versions `battlegrounds:driveVersions`; sends 10 s after the first change (throttle, not debounce), flush
-  on scenario switch / tab hidden / pagehide; retry 10 s→2 min on network/5xx/429/403; 401 → "reconnect";
+  known file versions `battlegrounds:driveVersions`; v1.57: a fixed 10 s beat (`start()`/`stop()`, `periodMs`)
+  sends whatever changed; changes never trigger a send (user's wish); `flush()` only for Retry now, sign out, tab hidden /
+  pagehide; after a network/5xx/429/403 failure the beat skips until `retryAt` (10 s→2 min); 401 → "reconnect";
   `refreshCampaigns` adds/replaces/drops from Drive unless unsent changes; `freshenScenario` pulls a newer copy before
   opening unless local unsent changes are later; `driveChanges(prev,next,quiet)` decides what to mark).
   `useCloud` hook (user, status, signIn/reconnect/signOut), `useCampaigns` (`listener`, `editQuiet`, `replaceFromCloud`,
@@ -301,6 +302,8 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - The OAuth client ID is in `src/config.ts` (v1.52; project in Testing mode, test users = allow-list for #39). Real
   Google sign-in is verified only by the user on the website (Google is unreachable from the sandbox and sign-in can't
   work in the artifact); fix what the user reports.
+- Sheet rows #44–#48 = the bugs/changes after the Drive release (map upload silent failure, vanishing new campaign,
+  laggy panning, pinch zoom, 10 s beat).
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
   add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #29 player privacy, #39 user management (owner approves users), #40 auto save to
