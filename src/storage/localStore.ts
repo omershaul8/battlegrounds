@@ -27,13 +27,24 @@ export async function saveCampaigns(list: Campaign[]): Promise<void> {
   await set(CAMPAIGNS, list);
 }
 
+/** Some browsers (e.g. some private windows) can't store a picture file in IndexedDB; then the map is stored as bytes. */
+type Stored = Scenario | (Omit<Scenario, 'map'> & { map: { name: string; bytes: ArrayBuffer; type: string } });
+
 export async function loadScenarioById(id: string): Promise<Scenario | undefined> {
-  const s = await get<Scenario>(scenarioKey(id));
-  return s ? normalizeScenario(s) : undefined;
+  const s = await get<Stored>(scenarioKey(id));
+  if (!s) return undefined;
+  const m = s.map as { name: string; blob?: Blob; bytes?: ArrayBuffer; type?: string };
+  const map = m.blob ? { name: m.name, blob: m.blob } : { name: m.name, blob: new Blob([m.bytes ?? new ArrayBuffer(0)], { type: m.type ?? 'image/png' }) };
+  return normalizeScenario({ ...(s as Scenario), map });
 }
 
 export async function saveScenarioById(id: string, s: Scenario): Promise<void> {
-  await set(scenarioKey(id), s);
+  try {
+    await set(scenarioKey(id), s);
+  } catch {
+    const bytes = await s.map.blob.arrayBuffer();
+    await set(scenarioKey(id), { ...s, map: { name: s.map.name, bytes, type: s.map.blob.type } } satisfies Stored);
+  }
 }
 
 export async function deleteScenarioById(id: string): Promise<void> {

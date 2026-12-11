@@ -62,7 +62,10 @@ old `#start` → `#campaigns`.
   (disabled with reason when blocked), `CloudBits.tsx` (`DriveBadge` in the top bar: Saving soon / Saving / ✓ Saved
   to Drive / Offline – Retry now / Signed out of Google · Reconnect / "Saved in this browser" for local campaigns;
   `AccountChip` with Sign out), campaign cards tag Drive / This browser + "Upload to Drive", campaign page note,
-  delete = Drive trash. Sign out sends what's left, goes to Welcome. Tests `src/storage/drive.test.ts` (fake Drive),
+  delete = Drive trash. Sign out sends what's left, goes to Welcome. v1.54: new scenario checks the file type and that
+  the browser can decode it (`imageSize` in `thumb.ts`) and shows errors instead of failing silently; `saveScenarioById`
+  falls back to storing the map as bytes if IndexedDB refuses the Blob; `refreshCampaigns` drops a campaign missing
+  from the search only after `isGone(fileId)` confirms (Drive search lags new files). Tests `src/storage/drive.test.ts` (fake Drive),
   e2e scratchpad `e2e-drive.cjs`.
 - e2e scripts use a scratchpad `start.cjs` helper (welcome → campaign → mode → map) and read
   `battlegrounds:scn:<active id>`.

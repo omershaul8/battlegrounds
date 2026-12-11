@@ -275,8 +275,9 @@ export class CloudQueue {
         continue;
       }
       if (!r) {
-        // Pushed before but gone from Drive now: deleted (or trashed) on another device.
-        if (c.drive.fileId && !this.pending.campaigns[c.id]) {
+        // Pushed before but not in the list: deleted (or trashed) on another device? Drive's search can lag behind a
+        // new file, so ask for that exact file before dropping the campaign here.
+        if (c.drive.fileId && !this.pending.campaigns[c.id] && (await sync.isGone(c.drive.fileId))) {
           changed = true;
           continue;
         }

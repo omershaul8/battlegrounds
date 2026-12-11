@@ -19,3 +19,18 @@ export async function makeThumb(blob: Blob, max = 320): Promise<string | undefin
     return undefined;
   }
 }
+
+/** The picture's size if the browser can open it, or null (not an image, damaged, or too big to decode). */
+export async function imageSize(blob: Blob): Promise<{ width: number; height: number } | null> {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img.naturalWidth && img.naturalHeight ? { width: img.naturalWidth, height: img.naturalHeight } : null;
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

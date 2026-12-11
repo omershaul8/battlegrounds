@@ -8,6 +8,7 @@ import CombatPage from './pages/CombatPage';
 import { useScenario } from './hooks/useScenario';
 import { useCampaigns } from './hooks/useCampaigns';
 import { DEFAULT_GRID, type GridConfig } from './types';
+import { imageSize } from './lib/thumb';
 import { newScenario } from './lib/scenario';
 import { APP_VERSION } from './version';
 import { parseScenario } from './lib/scenarioIO';
@@ -232,13 +233,25 @@ export default function App() {
   };
 
   const newFromMap = async (campaignId: string, file: File) => {
-    if (cloud.queue.hasPending) void cloud.queue.flush();
-    const { id, scenario: s } = await camps.addScenario(campaignId, newScenario(file.name, file, { ...DEFAULT_GRID }));
-    setActive({ campaignId, scenarioId: id });
-    camps.edit(campaignId, (c) => markPlayed(c, id));
-    if (!mode) chooseMode('local');
-    await store.open(id, s);
-    go('setup');
+    setStatus('');
+    const mb = (file.size / 1024 / 1024).toFixed(1);
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type) && !/\.(png|jpe?g|webp)$/i.test(file.name)) {
+      return setStatus(`“${file.name}” isn't a PNG, JPG or WebP picture.`);
+    }
+    if (!(await imageSize(file))) {
+      return setStatus(`This browser couldn't open “${file.name}” (${mb} MB). It may be damaged or too large; try saving a smaller copy (for example under 8000 × 8000 pixels) or as JPG/WebP.`);
+    }
+    try {
+      if (cloud.queue.hasPending) void cloud.queue.flush();
+      const { id, scenario: s } = await camps.addScenario(campaignId, newScenario(file.name, file, { ...DEFAULT_GRID }));
+      setActive({ campaignId, scenarioId: id });
+      camps.edit(campaignId, (c) => markPlayed(c, id));
+      if (!mode) chooseMode('local');
+      await store.open(id, s);
+      go('setup');
+    } catch (e) {
+      setStatus(`Couldn't save the new scenario in this browser (${e instanceof Error ? e.message : String(e)}). Private windows and full storage can cause this.`);
+    }
   };
 
   const importInto = async (campaignId: string, file: File) => {

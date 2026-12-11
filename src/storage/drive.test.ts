@@ -236,3 +236,25 @@ describe('driveChanges', () => {
     expect(driveChanges([{ ...drv, drive: { account: ME, folderId: 'F' } }], [], quiet).trash).toEqual(['F']);
   });
 });
+
+describe('refreshCampaigns and a lagging Drive search', () => {
+  it("keeps a campaign that the search doesn't list yet but still exists", async () => {
+    const { fake, sync } = setup();
+    const c = (await sync.pushCampaign(newCampaign('Fresh', 1, ME))).campaign;
+    const real = fake.fetch;
+    // The search misses it (as Drive's search can for a few seconds after a file is made).
+    fake.fetch = async (url, init) => (url.includes('/files?') && !(init?.method && init.method !== 'GET') ? new Response(JSON.stringify({ files: [] })) : real(url, init));
+    const q = new CloudQueue({
+      sync: () => new DriveSync(new Drive(fake.fetch, () => 'tok')),
+      account: () => ME,
+      getCampaign: () => c,
+      patchCampaign: () => {},
+      loadScenario: async () => undefined,
+      saveScenario: async () => {},
+      onStatus: () => {},
+      store: { load: () => ({ campaigns: {}, scenarios: {}, trash: [] }), save: () => {}, versions: () => ({}), saveVersions: () => {} },
+    });
+    expect(await q.refreshCampaigns([c])).toBeNull();
+    void sync;
+  });
+});

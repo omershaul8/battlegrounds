@@ -117,6 +117,16 @@ export class DriveSync {
     }
   }
 
+  /** Is this file deleted or in the trash? */
+  async isGone(id: string): Promise<boolean> {
+    try {
+      return !!(await this.drive.get(id)).trashed;
+    } catch (e) {
+      if (notFound(e)) return true;
+      throw e;
+    }
+  }
+
   /** Move files or folders to the Drive trash; ones already gone are fine. */
   async trash(ids: string[]): Promise<void> {
     for (const id of ids) {
