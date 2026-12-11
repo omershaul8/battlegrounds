@@ -290,8 +290,10 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-10)
-- Everything up to v1.53 is pushed and deployed: v1.50 (campaigns, locally), v1.51 (Google sign-in + Drive, task #43
-  step 2), v1.52 (client ID), v1.53 (this summary).
+- Everything up to v1.55 is pushed and deployed: v1.50 (campaigns, locally), v1.51 (Google sign-in + Drive, task #43
+  step 2), v1.52 (client ID), v1.54 (map upload errors shown, IndexedDB bytes fallback, safer Drive refresh), v1.55
+  (this summary). The user confirmed Google sign-in works on the website; a PNG upload into a new Drive campaign
+  failed silently for them before v1.54 (cause unknown: asked for browser / private window / picture size).
 - The OAuth client ID is in `src/config.ts` (v1.52; project in Testing mode, test users = allow-list for #39). Real
   Google sign-in is verified only by the user on the website (Google is unreachable from the sandbox and sign-in can't
   work in the artifact); fix what the user reports.
