@@ -85,7 +85,12 @@ only the tiles on screen, made lazily, LRU of 96; `prepareCanvas` no longer resi
 `CombatPage` (no page re-render per pan); `usePlayersBroadcast` builds the players scene without the camera and sends
 `{type:'camera'}` messages for pans (`cameraMoved()`), full `scene` only when something else changed. Pinch
 (ctrl-wheel / Safari gesture events) is caught on the whole document: over the map it zooms at the pointer, elsewhere
-about the map centre; the page never zooms. Align a 5 ft grid: square size, offset, drag grid, two-point
+about the map centre; the page never zooms. v1.61: the smaller copies tiles are cut from are made in the background
+(`createImageBitmap`, the first one from the map file, `registerMapFile`), a "Preparing the map…" note until ready,
+`onMapReady`/`useMapReady` redraw; pictures are `img.decode()`d before use. **Performance readout** (`src/lib/perf.ts`,
+`PerfOverlay.tsx`): `?perf` in the address (remembered; `?perf=off`) or **Ctrl+Alt+P**: fps, slowest frame, draw times
+(map picture, combat frame, map & grid frame, players frame, tile/copy making), renders per second, map size, detail
+level, tiles, long tasks, browser and screen. Align a 5 ft grid: square size, offset, drag grid, two-point
 calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image pixels; tokens etc. in grid cells.
 
 ### Combat (page 2)

@@ -1,3 +1,4 @@
+import { perfCount } from '../lib/perf';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CombatCanvas, { type CombatApi, type FogMode, type LightMode, type MeasureMode, type PaintLight, type Ruler, type Selection, type TemplateDraft, type Tool, type WallMode } from '../components/combat/CombatCanvas';
 import { groundAt, heightDiffLabel, straightLineFt, tokenDistanceFt, tokenGap, tokenZ } from '../lib/elevation';
@@ -46,6 +47,7 @@ function fileName(name: string) {
 }
 
 export default function CombatPage({ image, scenario, store, onImport, importStatus, mode }: Props) {
+  perfCount('combat page renders');
   const split = mode === 'split';
   const [tool, setTool] = useState<Tool>('select');
   const [selection, setSelection] = useState<Selection>(null);

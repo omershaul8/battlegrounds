@@ -1,5 +1,6 @@
 import type { GridConfig, View } from '../types';
 import { gridLines } from './gridMath';
+import { perfNote, perfOn, perfTime } from './perf';
 
 /** Size the canvas backing store for the device pixel ratio and return a context in CSS pixels. */
 export function prepareCanvas(c: HTMLCanvasElement, w: number, h: number): CanvasRenderingContext2D {
@@ -22,7 +23,9 @@ export function prepareCanvas(c: HTMLCanvasElement, w: number, h: number): Canva
  * Maps are drawn in tiles. A big picture (over ~4000–8000 px a side, depending on the graphics card) can't be held by
  * the GPU in one piece, so the browser redraws all of it slowly on every frame. Instead the picture is cut into
  * TILE × TILE pieces at several detail levels (level n = 1/2ⁿ size); each frame draws only the pieces on screen, from
- * the level that matches the zoom. Pieces are made when first needed and the least recently used are dropped.
+ * the level that matches the zoom. The smaller copies the levels are cut from are made in the background, one halving
+ * at a time (`createImageBitmap`); until a level is ready the nearest finer one is used, and `onMapReady` listeners
+ * redraw when it arrives. Pieces are made when first needed and the least recently used are dropped.
  */
 const TILE = 1024;
 const MAX_TILES = 96; // ≈ 400 MB at most; a screen needs about 6–20
@@ -31,10 +34,66 @@ const SMALL = 2048;
 
 interface TileSet {
   tiles: Map<string, HTMLCanvasElement>;
+  /** Picture copies per level: [0] is the picture itself; others appear as they are made. */
+  levels: (CanvasImageSource | undefined)[];
+  sizes: { w: number; h: number }[];
 }
 const tileSets = new WeakMap<HTMLImageElement, TileSet>();
+/** The file a map picture came from: the first copy is made from it, which browsers can do off the main thread. */
+const sources = new WeakMap<HTMLImageElement, Blob>();
+export function registerMapFile(image: HTMLImageElement, file: Blob): void {
+  sources.set(image, file);
+}
+const readyListeners = new Set<() => void>();
 
-function tileFor(image: HTMLImageElement, set: TileSet, level: number, i: number, j: number): HTMLCanvasElement | null {
+/** Call `fn` when a smaller copy of a map becomes ready (so the map can be redrawn sharper or faster). */
+export function onMapReady(fn: () => void): () => void {
+  readyListeners.add(fn);
+  return () => readyListeners.delete(fn);
+}
+
+function tileSetFor(image: HTMLImageElement): TileSet {
+  let set = tileSets.get(image);
+  if (set) return set;
+  const sizes = [{ w: image.naturalWidth, h: image.naturalHeight }];
+  while (Math.max(sizes[sizes.length - 1].w, sizes[sizes.length - 1].h) > TILE && sizes.length < 9) {
+    const last = sizes[sizes.length - 1];
+    sizes.push({ w: Math.max(1, Math.ceil(last.w / 2)), h: Math.max(1, Math.ceil(last.h / 2)) });
+  }
+  set = { tiles: new Map(), levels: [image], sizes };
+  tileSets.set(image, set);
+  void buildLevels(set, sources.get(image));
+  return set;
+}
+
+/** Make the smaller copies, each from the one before (quick, and good quality). */
+async function buildLevels(set: TileSet, file?: Blob): Promise<void> {
+  await new Promise((r) => setTimeout(r, 0)); // not inside the frame being drawn
+  for (let n = 1; n < set.sizes.length; n++) {
+    const src = n === 1 && file ? file : set.levels[n - 1]!;
+    const { w, h } = set.sizes[n];
+    let copy: CanvasImageSource;
+    const t0 = performance.now();
+    try {
+      copy = await createImageBitmap(src as ImageBitmapSource, { resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' });
+    } catch {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const g = c.getContext('2d');
+      if (!g) return;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(src instanceof Blob ? (set.levels[0] as HTMLImageElement) : src, 0, 0, w, h);
+      copy = c;
+      await new Promise((r) => setTimeout(r, 0)); // let a frame through between levels
+    }
+    set.levels[n] = copy;
+    perfTime(`make copy 1/${2 ** n}`, performance.now() - t0);
+    for (const fn of readyListeners) fn();
+  }
+}
+
+function tileFor(set: TileSet, level: number, i: number, j: number): HTMLCanvasElement | null {
   const key = `${level}:${i}:${j}`;
   const hit = set.tiles.get(key);
   if (hit) {
@@ -42,25 +101,37 @@ function tileFor(image: HTMLImageElement, set: TileSet, level: number, i: number
     set.tiles.set(key, hit);
     return hit;
   }
-  const f = 2 ** level; // picture pixels per tile pixel
-  const sx = i * TILE * f;
-  const sy = j * TILE * f;
-  const sw = Math.min(TILE * f, image.naturalWidth - sx);
-  const sh = Math.min(TILE * f, image.naturalHeight - sy);
+  const src = set.levels[level];
+  if (!src) return null;
+  const { w, h } = set.sizes[level];
+  const sx = i * TILE;
+  const sy = j * TILE;
+  const sw = Math.min(TILE, w - sx);
+  const sh = Math.min(TILE, h - sy);
   if (sw <= 0 || sh <= 0) return null;
+  const t0 = perfOn ? performance.now() : 0;
   const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.ceil(sw / f));
-  c.height = Math.max(1, Math.ceil(sh / f));
+  c.width = sw;
+  c.height = sh;
   const g = c.getContext('2d');
   if (!g) return null;
-  g.imageSmoothingQuality = 'high';
-  g.drawImage(image, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  g.drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh);
+  if (perfOn) perfTime(`make tile (level ${level})`, performance.now() - t0);
   set.tiles.set(key, c);
   while (set.tiles.size > MAX_TILES) set.tiles.delete(set.tiles.keys().next().value as string);
   return c;
 }
 
 export function drawMap(ctx: CanvasRenderingContext2D, image: HTMLImageElement, view: View): void {
+  if (!perfOn) return drawMapNow(ctx, image, view);
+  const t = performance.now();
+  drawMapNow(ctx, image, view);
+  perfTime('map picture draw', performance.now() - t);
+  const set = tileSets.get(image);
+  perfNote('map tiles cached', set ? `${set.tiles.size} · copies ready ${set.levels.filter(Boolean).length}/${set.sizes.length}` : 'none (small map, drawn whole)');
+}
+
+function drawMapNow(ctx: CanvasRenderingContext2D, image: HTMLImageElement, view: View): void {
   const iw = image.naturalWidth;
   const ih = image.naturalHeight;
   const dpr = ctx.getTransform?.().a || 1;
@@ -70,13 +141,25 @@ export function drawMap(ctx: CanvasRenderingContext2D, image: HTMLImageElement, 
     ctx.drawImage(image, view.x, view.y, iw * view.scale, ih * view.scale);
     return;
   }
-  let set = tileSets.get(image);
-  if (!set) tileSets.set(image, (set = { tiles: new Map() }));
-  // The coarsest level that still has at least one tile pixel per screen pixel.
-  let level = 0;
-  while (level < 8 && 2 ** (level + 1) <= 1 / k) level++;
+  const set = tileSetFor(image);
+  // The coarsest level that still has at least one copy pixel per screen pixel…
+  let want = 0;
+  while (want + 1 < set.sizes.length && 2 ** (want + 1) <= 1 / k) want++;
+  // …or the nearest finer one already made.
+  let level = want;
+  while (level > 0 && !set.levels[level]) level--;
+  if (perfOn) perfNote('map detail level', `${level}${level !== want ? ` (making ${want})` : ''} · zoom ${(view.scale * 100).toFixed(0)}%`);
+  // Zoomed far out with no small copy yet (the first moment after a big map opens): drawing the whole picture would
+  // freeze the page for a second or more, so show a note until the copy is ready (a redraw follows).
+  if (level === 0 && want > 1) {
+    const w = iw * view.scale;
+    const h = ih * view.scale;
+    ctx.fillStyle = '#111a2c';
+    ctx.fillRect(view.x, view.y, w, h);
+    drawTag(ctx, 'Preparing the map…', view.x + w / 2 - 60, view.y + h / 2 - 10);
+    return;
+  }
   const span = TILE * 2 ** level; // picture pixels per tile
-  // Visible part of the picture.
   const cw = ctx.canvas.width / dpr;
   const ch = ctx.canvas.height / dpr;
   const x0 = Math.max(0, -view.x / view.scale);
@@ -87,7 +170,7 @@ export function drawMap(ctx: CanvasRenderingContext2D, image: HTMLImageElement, 
   ctx.imageSmoothingQuality = level === 0 && k >= 1 ? 'low' : 'medium';
   for (let j = Math.floor(y0 / span); j * span < y1; j++) {
     for (let i = Math.floor(x0 / span); i * span < x1; i++) {
-      const t = tileFor(image, set, level, i, j);
+      const t = tileFor(set, level, i, j);
       if (!t) continue;
       // Snap tile edges to device pixels so neighbouring tiles meet without hairline gaps.
       const left = Math.floor((view.x + i * span * view.scale) * dpr) / dpr;

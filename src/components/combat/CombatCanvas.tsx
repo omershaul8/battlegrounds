@@ -15,6 +15,8 @@ import { stepPath } from '../../lib/distance';
 import { snapWallPoint, stepRule, wallAt } from '../../lib/walls';
 import { effectiveFog } from '../../lib/vision';
 import { useViewport } from '../../hooks/useViewport';
+import { useMapReady } from '../../hooks/useMapReady';
+import { perfOn, perfTime } from '../../lib/perf';
 import type { ScenarioStore } from '../../hooks/useScenario';
 
 export type Tool = 'select' | 'ruler' | 'template' | 'fog' | 'walls' | 'elevation' | 'light';
@@ -161,6 +163,7 @@ export default function CombatCanvas(props: Props) {
   const brushSize = tool === 'elevation' ? elevBrush : lightPainting ? lightBrush : fogBrush;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { view, setView, panTo, size, fit, zoomBy } = useViewport(canvasRef, image);
+  const mapReady = useMapReady();
   const grid = scenario.grid;
   const [newTpl, setNewTpl] = useState<Template | null>(null);
   const [hoverCursor, setHoverCursor] = useState<string | null>(null);
@@ -237,6 +240,7 @@ export default function CombatCanvas(props: Props) {
   useEffect(() => {
     const canvas = canvasRef.current!;
     const fog = scenario.fog ? effectiveFog(scenario.fog, visible, levels) : undefined;
+    const t0 = perfOn ? performance.now() : 0;
     drawScene(canvas, { ...scenario, fog, ruler, activeToken: scenario.combat?.turn ?? null, showElevation: showElevation || tool === 'elevation', reach, lightLevels: levels }, {
       image,
       view,
@@ -250,6 +254,7 @@ export default function CombatCanvas(props: Props) {
       draftCells: newTplCells,
       hoverToken,
     });
+    if (perfOn) perfTime('combat frame draw (all layers)', performance.now() - t0);
     if (tool === 'walls' && wallHover) {
       // Preview of the next wall segment.
       const ctx = canvas.getContext('2d')!;
@@ -344,7 +349,7 @@ export default function CombatCanvas(props: Props) {
       ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
       ctx.restore();
     }
-  }, [image, view, grid, size, scenario, selection, tplCells, newTpl, newTplCells, ruler, imgTick, hoverToken, showFog, fogRect, elevRect, brushAt, brushSize, fogMode, tool, lightRect, paintLight, levels, visible, wallHover, chainStart, wallMode, elevHeight, showElevation, reach]);
+  }, [mapReady, image, view, grid, size, scenario, selection, tplCells, newTpl, newTplCells, ruler, imgTick, hoverToken, showFog, fogRect, elevRect, brushAt, brushSize, fogMode, tool, lightRect, paintLight, levels, visible, wallHover, chainStart, wallMode, elevHeight, showElevation, reach]);
 
   // ---------- interaction ----------
   const local = (e: { clientX: number; clientY: number }): Point => {

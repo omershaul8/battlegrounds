@@ -3,6 +3,8 @@ import type { GridConfig, Point, View } from '../types';
 import { imageToScreen, screenToImage } from '../lib/gridMath';
 import { drawGrid, drawMap, prepareCanvas } from '../lib/draw';
 import { useViewport } from '../hooks/useViewport';
+import { useMapReady } from '../hooks/useMapReady';
+import { perfOn, perfTime } from '../lib/perf';
 
 export type Mode = 'pan' | 'moveGrid' | 'calibrate';
 
@@ -24,6 +26,7 @@ interface Props {
 export default function MapViewport({ image, grid, mode, onGridChange, onCalibrationPoints, apiRef }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { view, panTo, size, fit, zoomBy } = useViewport(canvasRef, image);
+  const mapReady = useMapReady();
   const [calPts, setCalPts] = useState<Point[]>([]);
   const drag = useRef<{ start: Point; view: View; offset: Point } | null>(null);
 
@@ -36,9 +39,11 @@ export default function MapViewport({ image, grid, mode, onGridChange, onCalibra
   }, [fit, zoomBy, apiRef]);
 
   useEffect(() => {
+    const t0 = perfOn ? performance.now() : 0;
     const ctx = prepareCanvas(canvasRef.current!, size.w, size.h);
     drawMap(ctx, image, view);
     drawGrid(ctx, image, view, grid);
+    if (perfOn) perfTime('map & grid frame draw', performance.now() - t0);
     ctx.fillStyle = '#2f6fed';
     for (const p of calPts) {
       const s = imageToScreen(p, view);
@@ -46,7 +51,7 @@ export default function MapViewport({ image, grid, mode, onGridChange, onCalibra
       ctx.arc(s.x, s.y, 5, 0, Math.PI * 2);
       ctx.fill();
     }
-  }, [image, view, grid, calPts, size]);
+  }, [mapReady, image, view, grid, calPts, size]);
 
   const local = (e: { clientX: number; clientY: number }): Point => {
     const r = canvasRef.current!.getBoundingClientRect();

@@ -4,11 +4,15 @@ import type { PlayerScene } from '../lib/playerView';
 import { cellsInTemplate } from '../lib/templates';
 import { drawScene, viewForCamera } from '../lib/renderScene';
 import { useViewport } from '../hooks/useViewport';
+import { useMapReady } from '../hooks/useMapReady';
 import { createLocalChannel } from '../sync/localChannel';
 import { HEARTBEAT_MS, TIMEOUT_MS } from '../sync/transport';
 import { uid } from '../lib/scenario';
 import TurnStrip from '../components/TurnStrip';
 import LoadingScreen from '../components/LoadingScreen';
+import PerfOverlay from '../components/PerfOverlay';
+import { perfOn, perfTime } from '../lib/perf';
+import { registerMapFile } from '../lib/draw';
 import RollCards from '../components/RollCards';
 
 type Status = 'waiting' | 'standby' | 'live' | 'lost' | 'unsupported';
@@ -16,6 +20,7 @@ type Status = 'waiting' | 'standby' | 'live' | 'lost' | 'unsupported';
 function PlayersCanvas({ image, scene }: { image: HTMLImageElement; scene: PlayerScene }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const local = useViewport(canvasRef, image);
+  const mapReady = useMapReady();
   const images = useRef(new Map<string, HTMLImageElement>());
   const [imgTick, setImgTick] = useState(0);
   const drag = useRef<{ start: Point; view: View } | null>(null);
@@ -46,6 +51,7 @@ function PlayersCanvas({ image, scene }: { image: HTMLImageElement; scene: Playe
 
   useEffect(() => {
     if (w === 0 || h === 0) return;
+    const t0 = perfOn ? performance.now() : 0;
     drawScene(canvasRef.current!, { ...scene, activeToken: scene.initiative?.active ?? null }, {
       image,
       view,
@@ -57,7 +63,8 @@ function PlayersCanvas({ image, scene }: { image: HTMLImageElement; scene: Playe
       // Popup for a token hovered here, or else the one the DM is looking at.
       hoverToken: hover ?? scene.focusToken ?? null,
     });
-  }, [scene, image, view.x, view.y, view.scale, w, h, tplCells, imgTick, hover]);
+    if (perfOn) perfTime('players frame draw', performance.now() - t0);
+  }, [mapReady, scene, image, view.x, view.y, view.scale, w, h, tplCells, imgTick, hover]);
 
   const tokenUnder = (clientX: number, clientY: number): string | null => {
     const r = canvasRef.current!.getBoundingClientRect();
@@ -135,7 +142,11 @@ export default function PlayersPage() {
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         objectUrl = URL.createObjectURL(m.blob);
         const img = new Image();
-        img.onload = () => setImage(img);
+        const file = m.blob;
+        img.onload = () => {
+          registerMapFile(img, file);
+          img.decode().catch(() => {}).then(() => setImage(img));
+        };
         img.src = objectUrl;
       } else if (m.type === 'scene') {
         setScene(m.scene);
@@ -176,6 +187,7 @@ export default function PlayersPage() {
 
   return (
     <div className="players-page">
+      {perfOn && <PerfOverlay />}
       {ready && <PlayersCanvas image={image} scene={scene} />}
       {!ready && (
         status === 'unsupported' ? (

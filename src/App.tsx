@@ -21,6 +21,9 @@ import { useCloud } from './hooks/useCloud';
 import { driveChanges } from './storage/cloudQueue';
 import { AuthError } from './storage/drive';
 import { DriveBadge } from './components/CloudBits';
+import PerfOverlay from './components/PerfOverlay';
+import { perfCount, perfNote, perfOn, togglePerf } from './lib/perf';
+import { registerMapFile } from './lib/draw';
 
 /** Give up waiting for Drive after `ms` (the scenario then opens from this browser's copy). */
 const within = <T,>(p: Promise<T>, ms: number, fallback: T) =>
@@ -58,7 +61,12 @@ function useBlobImage(blob: Blob | undefined): HTMLImageElement | null {
     const url = URL.createObjectURL(blob);
     const img = new Image();
     let live = true;
-    img.onload = () => live && setImage(img);
+    img.onload = () => {
+      perfNote('map', `${img.naturalWidth}×${img.naturalHeight} px, ${(blob.size / 1048576).toFixed(1)} MB`);
+      registerMapFile(img, blob);
+      // Decode the picture in the background first, so the first frame doesn't freeze the page.
+      img.decode().catch(() => {}).then(() => live && setImage(img));
+    };
     img.onerror = () => live && setImage(null);
     img.src = url;
     return () => {
@@ -70,6 +78,7 @@ function useBlobImage(blob: Blob | undefined): HTMLImageElement | null {
 }
 
 export default function App() {
+  perfCount('app renders');
   const camps = useCampaigns();
   const store = useScenario();
   const { scenario } = store;
@@ -109,6 +118,18 @@ export default function App() {
   };
 
   useEffect(() => saveActive(active), [active]);
+
+  // Ctrl+Alt+P: performance readout on/off.
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.altKey && e.code === 'KeyP') {
+        e.preventDefault();
+        togglePerf();
+      }
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
 
   // Once the campaigns are loaded, reopen the scenario that was open last time.
   const restored = useRef(false);
@@ -302,6 +323,7 @@ export default function App() {
 
   return (
     <div className="app">
+      {perfOn && <PerfOverlay />}
       {page !== 'welcome' && (
         <header className="top">
           <h1>Battlegrounds <span className="version" title="Site version">v{APP_VERSION}</span></h1>
