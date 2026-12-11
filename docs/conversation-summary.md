@@ -90,7 +90,9 @@ about the map centre; the page never zooms. v1.61: the smaller copies tiles are 
 `onMapReady`/`useMapReady` redraw; pictures are `img.decode()`d before use. **Performance readout** (`src/lib/perf.ts`,
 `PerfOverlay.tsx`): `?perf` in the address (remembered; `?perf=off`) or **Ctrl+Alt+P**: fps, slowest frame, draw times
 (map picture, combat frame, map & grid frame, players frame, tile/copy making), renders per second, map size, detail
-level, tiles, long tasks, browser and screen. Align a 5 ft grid: square size, offset, drag grid, two-point
+level, tiles, long tasks, browser and screen. v1.63: root `ErrorScreen.tsx` (error boundary in `main.tsx`) shows the
+error text + Reload / Back to campaigns / Turn off the performance readout instead of a white page (the user saw a white
+page opening `?perf` on the website; not reproduced locally). Align a 5 ft grid: square size, offset, drag grid, two-point
 calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image pixels; tokens etc. in grid cells.
 
 ### Combat (page 2)
