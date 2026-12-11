@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { View } from '../types';
 import { fitView, zoomAt } from '../lib/gridMath';
+import { perfCount } from '../lib/perf';
 
 /** Pan/zoom state for a canvas showing `image`: fit on load, wheel zoom about the cursor, resize tracking. */
 export function useViewport(canvasRef: RefObject<HTMLCanvasElement>, image: HTMLImageElement) {
@@ -40,10 +41,12 @@ export function useViewport(canvasRef: RefObject<HTMLCanvasElement>, image: HTML
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
   /** Move the view while dragging (drawn on the next frame). */
   const panTo = useCallback((v: View) => {
+    perfCount('map moves (while dragging)');
     queued.current = { view: v };
     soon();
   }, [soon]);
   const zoomSoon = useCallback((at: { x: number; y: number }, f: number) => {
+    perfCount('map moves (while dragging)');
     const q = queued.current;
     q.zoom = q.zoom ? { at, f: q.zoom.f * f } : { at, f };
     soon();

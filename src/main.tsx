@@ -4,6 +4,9 @@ import App from './App';
 import PlayersPage from './pages/PlayersPage';
 import ErrorScreen from './components/ErrorScreen';
 import './styles.css';
+import { applyLite } from './lib/lite';
+
+applyLite();
 
 // The players screen is a separate app: it never loads the DM's saved scenario.
 const isPlayers = () => window.location.hash.replace(/^#\/?/, '') === 'players';

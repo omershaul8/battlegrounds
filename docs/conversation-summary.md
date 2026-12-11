@@ -101,7 +101,14 @@ level, tiles, long tasks, browser and screen. v1.63: root `ErrorScreen.tsx` (err
 error text + Reload / Back to campaigns / Turn off the performance readout instead of a white page (the user saw a white
 page opening `?perf` on the website; not reproduced locally). v1.64: Ctrl+Alt+P did nothing without `?perf` in the
 address (`location.replace` to the same URL with a hash doesn't reload) — now reloads; key listener in capture phase. v1.66: the user still couldn't turn it on, so a checkbox "Show the performance readout"
-(`#perf-toggle` in Settings › File › Troubleshooting, `#perf-toggle-setup` at the bottom of the Map & grid controls). Align a 5 ft grid: square size, offset, drag grid, two-point
+(`#perf-toggle` in Settings › File › Troubleshooting, `#perf-toggle-setup` at the bottom of the Map & grid controls).
+v1.69: the user's readout (after the stale-cache fix) showed 24 fps with ~0.5 ms of our drawing, no long tasks, no
+re-renders, small map 1647×806, Chrome ×1.5 — the cost is browser compositing, suspected `backdrop-filter` blur over
+the moving canvas (or graphics acceleration off). Added **Reduce visual effects** (`src/lib/lite.ts`, root class
+`lite`: no backdrop blur, shadows, animations, transitions; opaque glass; localStorage `battlegrounds:lite`; applied in
+`main.tsx`) via `Troubleshooting.tsx` (both checkboxes; ids `lite-toggle`/`perf-toggle`, `setup-` prefix on Map & grid).
+Readout adds "map moves (while dragging)/s", "visual effects: full/reduced" and "graphics: <WebGL renderer>" flagging
+software rendering (SwiftShader / Basic Render Driver / llvmpipe). Headless Chromium can't reproduce compositor cost. Align a 5 ft grid: square size, offset, drag grid, two-point
 calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image pixels; tokens etc. in grid cells.
 
 ### Combat (page 2)

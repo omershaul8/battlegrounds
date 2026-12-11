@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { GridConfig } from '../types';
 import type { Mode } from './MapViewport';
-import { perfOn, togglePerf } from '../lib/perf';
+import Troubleshooting from './Troubleshooting';
 
 interface Props {
   grid: GridConfig;
@@ -92,10 +92,9 @@ export default function GridControls({ grid, mode, onMode, onChange, onFit, onZo
       ) : (
         <button onClick={() => setConfirmReset(true)}>Choose another map</button>
       )}
-      <label className="check perf-check">
-        <input type="checkbox" id="perf-toggle-setup" checked={perfOn} onChange={togglePerf} />
-        Show the performance readout (to find lag)
-      </label>
+      <div className="perf-check">
+        <Troubleshooting idPrefix="setup-" />
+      </div>
     </aside>
   );
 }

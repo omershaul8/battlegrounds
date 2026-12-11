@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from 'react';
 import { DEFAULT_DIAGONAL_LIMIT, type RulerRule, type Scenario } from '../../types';
 import type { ScenarioStore } from '../../hooks/useScenario';
 import TokenFileSection from './TokenFileSection';
-import { perfOn, togglePerf } from '../../lib/perf';
+import Troubleshooting from '../Troubleshooting';
 
 export type SettingsTab = 'rules' | 'lighting' | 'elevation' | 'players' | 'file';
 
@@ -204,10 +204,7 @@ export default function SettingsDrawer(p: Props) {
             <TokenFileSection scenario={scenario} store={store} centerCell={p.centerCell} />
               <p className="hint">Changes save automatically in this browser.</p>
             <h3>Troubleshooting</h3>
-              <label className="check">
-                <input type="checkbox" id="perf-toggle" checked={perfOn} onChange={togglePerf} />
-                Show the performance readout (frame rate and drawing times, to find lag)
-              </label>
+              <Troubleshooting />
               <p className="hint credit">
                 Creature icons by <a href="https://game-icons.net" target="_blank" rel="noreferrer">game-icons.net</a>, licensed{' '}
                 <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>.

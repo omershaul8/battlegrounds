@@ -1,5 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { perfSnapshot } from '../lib/perf';
+import { liteOn } from '../lib/lite';
+
+/** Which graphics renderer the browser uses ("SwiftShader" / "Basic Render Driver" = no graphics acceleration). */
+let gpuName: string | null = null;
+function gpu(): string {
+  if (gpuName !== null) return gpuName;
+  try {
+    const gl = document.createElement('canvas').getContext('webgl');
+    const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    gpuName = (gl && ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : gl ? String(gl.getParameter(gl.RENDERER)) : 'no WebGL') || 'unknown';
+    const soft = /swiftshader|basic render|llvmpipe|software/i.test(gpuName);
+    if (soft) gpuName += ' ⚠ software: graphics acceleration is off';
+  } catch {
+    gpuName = 'unknown';
+  }
+  return gpuName;
+}
 
 /** Small readout in the corner (only with ?perf): frame rate, draw times, renders per second, map size. */
 export default function PerfOverlay() {
@@ -62,6 +79,8 @@ export default function PerfOverlay() {
       ))}
       <div>long tasks: {longTasks.current.count} ({longTasks.current.ms.toFixed(0)} ms)</div>
       <div>{browser} · screen ×{window.devicePixelRatio} · {window.innerWidth}×{window.innerHeight}</div>
+      <div>visual effects: {liteOn() ? 'reduced' : 'full (blur, shadows)'}</div>
+      <div>graphics: {gpu()}</div>
       <div className="perf-hint">Turn off: untick “Show the performance readout” (Map &amp; grid page, or Settings › File)</div>
     </div>
   );
