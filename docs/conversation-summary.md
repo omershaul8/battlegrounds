@@ -42,7 +42,7 @@ old `#start` → `#campaigns`.
   `battlegrounds:scenario` into "My campaign" (old key kept as a backup). Thumbnails `src/lib/thumb.ts` (webp 320 px).
 - `useCampaigns` (list, saved on every change); `useScenario` now has `activeId` and `open(id|null, s?)`, autosave
   writes to the id captured at the time. `StartPage` removed; its cards are `src/components/ModeCards.tsx`.
-- **Google sign-in + Drive (v1.51)**: `src/config.ts` (`GOOGLE_CLIENT_ID`, empty until the user creates it per
+- **Google sign-in + Drive (v1.51)**: `src/config.ts` (`GOOGLE_CLIENT_ID`, set in v1.52; how it was made:
   `docs/google-setup.md`; `GOOGLE_ORIGINS`), `src/storage/googleAuth.ts` (GIS token client, scopes openid email
   profile `drive.file`; token in sessionStorage `battlegrounds:googleToken` ~1 h, account in localStorage
   `battlegrounds:google`; `signInBlocked()` = no client id, or embedded/other origin like the artifact; dev-only
@@ -289,9 +289,9 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 ## Current state (2026-12-10)
 - Everything up to v1.49 is pushed and deployed. v1.50 (campaigns, locally) and v1.51 (Google sign-in + Drive, task
   #43 step 2) are committed locally, not pushed.
-- **Waiting on the user**: create the OAuth client ID (Testing mode, test users = allow-list for #39) per
-  `docs/google-setup.md` and give it to Claude for `src/config.ts`. Real Google sign-in has never been tested (Google
-  is unreachable from the sandbox and sign-in can't work in the artifact); expect to fix what the user reports.
+- The OAuth client ID is in `src/config.ts` (v1.52; project in Testing mode, test users = allow-list for #39). Real
+  Google sign-in is verified only by the user on the website (Google is unreachable from the sandbox and sign-in can't
+  work in the artifact); fix what the user reports.
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
   add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #29 player privacy, #39 user management (owner approves users), #40 auto save to
