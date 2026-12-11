@@ -65,7 +65,8 @@ old `#start` → `#campaigns`.
   delete = Drive trash. Sign out sends what's left, goes to Welcome. v1.54: new scenario checks the file type and that
   the browser can decode it (`imageSize` in `thumb.ts`) and shows errors instead of failing silently; `saveScenarioById`
   falls back to storing the map as bytes if IndexedDB refuses the Blob; `refreshCampaigns` drops a campaign missing
-  from the search only after `isGone(fileId)` confirms (Drive search lags new files). Tests `src/storage/drive.test.ts` (fake Drive),
+  from the search only after `isGone(fileId)` confirms (Drive search lags new files). `CloudQueue.set` skips unchanged
+  statuses (avoids App re-renders on every autosave). Tests `src/storage/drive.test.ts` (fake Drive),
   e2e scratchpad `e2e-drive.cjs`.
 - e2e scripts use a scratchpad `start.cjs` helper (welcome → campaign → mode → map) and read
   `battlegrounds:scn:<active id>`.
@@ -76,7 +77,10 @@ old `#start` → `#campaigns`.
 - **Remote players**: shown as "Coming next" (not built).
 
 ### Map & grid (page 1)
-Upload PNG/JPG/WebP (or open a scenario JSON); align a 5 ft grid: square size, offset, drag grid, two-point
+Upload PNG/JPG/WebP (or open a scenario JSON). Big maps are drawn from halved copies (`drawMap` mip levels in
+`draw.ts`, made once per picture) when zoomed out, so panning stays smooth (v1.56). Wheel / trackpad pinch (ctrl-wheel;
+Safari gesture events) zoom the map, listeners on the canvas's parent so pinching over map overlays works too
+(`useViewport`). Align a 5 ft grid: square size, offset, drag grid, two-point
 calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image pixels; tokens etc. in grid cells.
 
 ### Combat (page 2)

@@ -24,17 +24,39 @@ export function useViewport(canvasRef: RefObject<HTMLCanvasElement>, image: HTML
     return () => ro.disconnect();
   }, [canvasRef]);
 
-  // Non-passive wheel listener so the page doesn't scroll.
+  // Wheel and trackpad pinch zoom the map, not the page. The listeners sit on the map's box, so pinching over the
+  // buttons floating on the map zooms the map too. Chrome/Firefox/Edge send a pinch as a wheel event with ctrlKey;
+  // Safari sends gesture events.
   useEffect(() => {
     const c = canvasRef.current!;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
+    const box = c.parentElement ?? c;
+    const at = (e: { clientX: number; clientY: number }) => {
       const r = c.getBoundingClientRect();
-      const anchor = { x: e.clientX - r.left, y: e.clientY - r.top };
-      setView((v) => zoomAt(v, anchor, Math.exp(-e.deltaY * 0.0015)));
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
     };
-    c.addEventListener('wheel', onWheel, { passive: false });
-    return () => c.removeEventListener('wheel', onWheel);
+    const onWheel = (e: WheelEvent) => {
+      if (e.target !== c && !e.ctrlKey) return; // plain scrolling over panels keeps scrolling them
+      e.preventDefault();
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      setView((v) => zoomAt(v, at(e), Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015))));
+    };
+    let last = 1;
+    const onGesture = (e: Event) => {
+      const g = e as Event & { scale: number; clientX: number; clientY: number };
+      e.preventDefault();
+      if (e.type === 'gesturestart') last = 1;
+      else if (e.type === 'gesturechange' && g.scale > 0) {
+        const f = g.scale / last;
+        last = g.scale;
+        setView((v) => zoomAt(v, at(g), f));
+      }
+    };
+    box.addEventListener('wheel', onWheel, { passive: false });
+    for (const t of ['gesturestart', 'gesturechange', 'gestureend']) box.addEventListener(t, onGesture, { passive: false });
+    return () => {
+      box.removeEventListener('wheel', onWheel);
+      for (const t of ['gesturestart', 'gesturechange', 'gestureend']) box.removeEventListener(t, onGesture);
+    };
   }, [canvasRef]);
 
   const zoomBy = useCallback(

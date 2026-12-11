@@ -12,9 +12,48 @@ export function prepareCanvas(c: HTMLCanvasElement, w: number, h: number): Canva
   return ctx;
 }
 
+/**
+ * Smaller copies of a map (½, ¼, ⅛ …), made once per picture. Drawing a big map shrunk down is slow every frame (the
+ * browser re-samples millions of pixels); drawing the copy closest to the size on screen is quick and looks the same.
+ */
+const mips = new WeakMap<HTMLImageElement, HTMLCanvasElement[]>();
+function mipLevels(image: HTMLImageElement): HTMLCanvasElement[] {
+  let levels = mips.get(image);
+  if (levels) return levels;
+  levels = [];
+  let src: CanvasImageSource = image;
+  let w = image.naturalWidth;
+  let h = image.naturalHeight;
+  while (w > 1024 && h > 512 && typeof document !== 'undefined') {
+    w = Math.ceil(w / 2);
+    h = Math.ceil(h / 2);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    if (!g) break;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(src, 0, 0, w, h);
+    levels.push(c);
+    src = c;
+  }
+  mips.set(image, levels);
+  return levels;
+}
+
 export function drawMap(ctx: CanvasRenderingContext2D, image: HTMLImageElement, view: View): void {
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(image, view.x, view.y, image.naturalWidth * view.scale, image.naturalHeight * view.scale);
+  const w = image.naturalWidth * view.scale;
+  const h = image.naturalHeight * view.scale;
+  // Pixels on screen per map pixel (CSS scale × device pixel ratio).
+  const k = view.scale * (ctx.getTransform?.().a || 1);
+  let src: CanvasImageSource = image;
+  if (k < 0.5) {
+    const levels = mipLevels(image);
+    // The smallest copy still at least as detailed as the screen.
+    for (let i = 0, f = 0.5; i < levels.length && f >= k; i++, f /= 2) src = levels[i];
+  }
+  ctx.imageSmoothingQuality = src === image ? 'high' : 'medium';
+  ctx.drawImage(src, view.x, view.y, w, h);
 }
 
 export function drawGrid(ctx: CanvasRenderingContext2D, image: HTMLImageElement, view: View, grid: GridConfig): void {

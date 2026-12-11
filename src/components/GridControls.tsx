@@ -30,7 +30,7 @@ export default function GridControls({ grid, mode, onMode, onChange, onFit, onZo
         <button onClick={() => onZoom(1.25)} aria-label="Zoom in">+</button>
         <button onClick={onFit}>Fit</button>
       </div>
-      <p className="hint">Scroll to zoom, drag to pan. Image: {imageSize.w}×{imageSize.h}px.</p>
+      <p className="hint">Scroll or pinch to zoom, drag to pan. Image: {imageSize.w}×{imageSize.h}px.</p>
 
       <h2>Grid (1 square = 5 ft)</h2>
       <label>

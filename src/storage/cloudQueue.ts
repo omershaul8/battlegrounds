@@ -87,6 +87,8 @@ export class CloudQueue {
   }
 
   private set(s: CloudStatus) {
+    const o = this.status;
+    if (o.state === s.state && o.at === s.at && o.message === s.message) return; // nothing new to show
     this.status = s;
     this.d.onStatus(s);
   }
