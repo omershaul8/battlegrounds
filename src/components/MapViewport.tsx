@@ -23,7 +23,7 @@ interface Props {
 
 export default function MapViewport({ image, grid, mode, onGridChange, onCalibrationPoints, apiRef }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const { view, setView, size, fit, zoomBy } = useViewport(canvasRef, image);
+  const { view, panTo, size, fit, zoomBy } = useViewport(canvasRef, image);
   const [calPts, setCalPts] = useState<Point[]>([]);
   const drag = useRef<{ start: Point; view: View; offset: Point } | null>(null);
 
@@ -67,7 +67,7 @@ export default function MapViewport({ image, grid, mode, onGridChange, onCalibra
     if (mode === 'moveGrid') {
       onGridChange({ offsetX: d.offset.x + dx / d.view.scale, offsetY: d.offset.y + dy / d.view.scale });
     } else {
-      setView({ ...d.view, x: d.view.x + dx, y: d.view.y + dy });
+      panTo({ ...d.view, x: d.view.x + dx, y: d.view.y + dy });
     }
   };
 

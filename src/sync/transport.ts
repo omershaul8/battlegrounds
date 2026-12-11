@@ -1,4 +1,5 @@
 import type { PlayerScene } from '../lib/playerView';
+import type { Camera } from '../types';
 
 /** Messages between the DM screen and players screens. */
 export type SyncMessage =
@@ -10,6 +11,8 @@ export type SyncMessage =
   | { type: 'map'; mapId: string; blob: Blob }
   /** What to draw. */
   | { type: 'scene'; mapId: string; scene: PlayerScene }
+  /** Only the camera moved (the DM panned or zoomed): the last scene with this camera. */
+  | { type: 'camera'; camera: Camera | null }
   /** The DM isn't ready to show anything: players see the loading screen. Sent instead of map and scene. */
   | { type: 'standby' }
   /** The DM screen is still there. */

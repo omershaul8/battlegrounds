@@ -86,7 +86,7 @@ function PlayersCanvas({ image, scene }: { image: HTMLImageElement; scene: Playe
         const d = drag.current;
         if (!d) setHover(tokenUnder(e.clientX, e.clientY));
         if (!d || following) return;
-        local.setView({ ...d.view, x: d.view.x + e.clientX - d.start.x, y: d.view.y + e.clientY - d.start.y });
+        local.panTo({ ...d.view, x: d.view.x + e.clientX - d.start.x, y: d.view.y + e.clientY - d.start.y });
       }}
       onPointerUp={() => (drag.current = null)}
       onPointerCancel={() => (drag.current = null)}
@@ -140,6 +140,8 @@ export default function PlayersPage() {
       } else if (m.type === 'scene') {
         setScene(m.scene);
         setStatus('live');
+      } else if (m.type === 'camera') {
+        setScene((sc) => (sc ? { ...sc, camera: m.camera } : sc));
       } else if (m.type === 'heartbeat') {
         // A DM screen that came back answers our next periodic hello with the full state.
         setStatus((s) => (s === 'lost' ? 'waiting' : s));

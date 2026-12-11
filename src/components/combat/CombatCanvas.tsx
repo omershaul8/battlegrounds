@@ -160,7 +160,7 @@ export default function CombatCanvas(props: Props) {
   const lightPainting = tool === 'light' && lightMode === 'paint';
   const brushSize = tool === 'elevation' ? elevBrush : lightPainting ? lightBrush : fogBrush;
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const { view, setView, size, fit, zoomBy } = useViewport(canvasRef, image);
+  const { view, setView, panTo, size, fit, zoomBy } = useViewport(canvasRef, image);
   const grid = scenario.grid;
   const [newTpl, setNewTpl] = useState<Template | null>(null);
   const [hoverCursor, setHoverCursor] = useState<string | null>(null);
@@ -598,7 +598,7 @@ export default function CombatCanvas(props: Props) {
         const dx = p.x - d.start.x;
         const dy = p.y - d.start.y;
         if (Math.hypot(dx, dy) > 3) d.moved = true;
-        setView({ ...d.view, x: d.view.x + dx, y: d.view.y + dy });
+        panTo({ ...d.view, x: d.view.x + dx, y: d.view.y + dy });
         break;
       }
       case 'token': {

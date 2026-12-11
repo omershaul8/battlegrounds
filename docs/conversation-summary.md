@@ -78,10 +78,14 @@ old `#start` → `#campaigns`.
 - **Remote players**: shown as "Coming next" (not built).
 
 ### Map & grid (page 1)
-Upload PNG/JPG/WebP (or open a scenario JSON). Big maps are drawn from halved copies (`drawMap` mip levels in
-`draw.ts`, made once per picture) when zoomed out, so panning stays smooth (v1.56). Wheel / trackpad pinch (ctrl-wheel;
-Safari gesture events) zoom the map, listeners on the canvas's parent so pinching over map overlays works too
-(`useViewport`). Align a 5 ft grid: square size, offset, drag grid, two-point
+Upload PNG/JPG/WebP (or open a scenario JSON). Map drawing (v1.59, after v1.56's mip copies didn't fix the
+user's lag): `drawMap` in `draw.ts` draws pictures over 2048 px in 1024 px **tiles** at detail levels (level n = 1/2ⁿ),
+only the tiles on screen, made lazily, LRU of 96; `prepareCanvas` no longer resizes the canvas every frame (uses
+`ctx.reset()`). `useViewport.panTo` / wheel zoom are applied once per animation frame. The DM camera is a ref in
+`CombatPage` (no page re-render per pan); `usePlayersBroadcast` builds the players scene without the camera and sends
+`{type:'camera'}` messages for pans (`cameraMoved()`), full `scene` only when something else changed. Pinch
+(ctrl-wheel / Safari gesture events) is caught on the whole document: over the map it zooms at the pointer, elsewhere
+about the map centre; the page never zooms. Align a 5 ft grid: square size, offset, drag grid, two-point
 calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image pixels; tokens etc. in grid cells.
 
 ### Combat (page 2)

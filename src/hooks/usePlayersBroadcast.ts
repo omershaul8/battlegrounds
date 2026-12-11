@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Camera, Ruler, Scenario } from '../types';
 import { toPlayerScene, type SharedRoll } from '../lib/playerView';
 
@@ -27,7 +27,8 @@ export function usePlayersBroadcast(
   enabled: boolean,
   scenario: Scenario,
   ruler: Ruler | null,
-  camera: Camera | null,
+  /** What players see: a fixed view, or (a ref) the DM's live view, which `cameraMoved()` sends without re-rendering. */
+  cameraIn: Camera | null | { current: Camera | null },
   visible: Set<string> | null = null,
   focus: string | null = null,
   reach: MovementReach | null = null,
@@ -42,11 +43,21 @@ export function usePlayersBroadcast(
   const seen = useRef(new Map<string, number>());
   const [connected, setConnected] = useState(0);
   const [unsupported, setUnsupported] = useState(false);
+  const camRef = cameraIn && 'current' in cameraIn ? cameraIn : null;
+  const camera = camRef ? camRef.current : (cameraIn as Camera | null);
   const latest = useRef({ scenario, ruler, camera, visible, focus, reach, dim, levels, ready, rolls });
   latest.current = { scenario, ruler, camera, visible, focus, reach, dim, levels, ready, rolls };
+  const liveRef = useRef(camRef);
+  liveRef.current = camRef;
+  const cam = () => (liveRef.current ? liveRef.current.current : latest.current.camera);
 
   const mapId = mapIdFor(scenario.map.blob);
-  const scene = useMemo(() => toPlayerScene(scenario, { ruler, camera, visible, focus, reach, dim, levels, rolls }), [scenario, ruler, camera, visible, focus, reach, dim, levels, rolls]);
+  // Everything but the camera: panning the map changes only the camera, so it must not rebuild (and resend) the
+  // whole scene on every frame.
+  const scene = useMemo(
+    () => toPlayerScene(scenario, { ruler, camera: null, visible, focus, reach, dim, levels, rolls }),
+    [scenario, ruler, visible, focus, reach, dim, levels, rolls],
+  );
 
   useEffect(() => {
     if (!enabled) return;
@@ -61,10 +72,10 @@ export function usePlayersBroadcast(
         t.send({ type: 'standby' });
         return;
       }
-      const { scenario: s, ruler: r, camera: c, visible: v, focus: f, reach: m, dim: dm, levels: lv, rolls: rl } = latest.current;
+      const { scenario: s, ruler: r, visible: v, focus: f, reach: m, dim: dm, levels: lv, rolls: rl } = latest.current;
       const id = mapIdFor(s.map.blob);
       t.send({ type: 'map', mapId: id, blob: s.map.blob });
-      t.send({ type: 'scene', mapId: id, scene: toPlayerScene(s, { ruler: r, camera: c, visible: v, focus: f, reach: m, dim: dm, levels: lv, rolls: rl }) });
+      t.send({ type: 'scene', mapId: id, scene: toPlayerScene(s, { ruler: r, camera: cam(), visible: v, focus: f, reach: m, dim: dm, levels: lv, rolls: rl }) });
     };
     const recount = () => {
       const now = Date.now();
@@ -112,7 +123,7 @@ export function usePlayersBroadcast(
     if (!enabled || !transport.current) return;
     if (ready) {
       transport.current.send({ type: 'map', mapId, blob: scenario.map.blob });
-      transport.current.send({ type: 'scene', mapId, scene });
+      transport.current.send({ type: 'scene', mapId, scene: { ...scene, camera: cam() } });
     } else transport.current.send({ type: 'standby' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
@@ -122,16 +133,35 @@ export function usePlayersBroadcast(
     if (enabled && ready) transport.current?.send({ type: 'map', mapId, blob: scenario.map.blob });
   }, [enabled, ready, mapId, scenario.map.blob]);
 
-  // Scene updates, at most one per animation frame.
+  // Scene updates, at most one per animation frame; a camera move alone sends just the camera.
   const pending = useRef<number | null>(null);
-  useEffect(() => {
-    if (!enabled || !ready || !transport.current) return;
-    if (pending.current !== null) cancelAnimationFrame(pending.current);
+  const sendScene = useRef(true);
+  const sentCamera = useRef<Camera | null>(null);
+  const live = useRef({ enabled, ready, scene, mapId });
+  live.current = { enabled, ready, scene, mapId };
+  const schedule = useCallback(() => {
+    if (!live.current.enabled || !live.current.ready || !transport.current || pending.current !== null) return;
     pending.current = requestAnimationFrame(() => {
       pending.current = null;
-      transport.current?.send({ type: 'scene', mapId, scene });
+      const { scene: sc, mapId: id } = live.current;
+      const c = cam();
+      if (sendScene.current) {
+        sendScene.current = false;
+        transport.current?.send({ type: 'scene', mapId: id, scene: { ...sc, camera: c } });
+      } else if (c !== sentCamera.current) transport.current?.send({ type: 'camera', camera: c });
+      sentCamera.current = c;
     });
-  }, [enabled, ready, scene, mapId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    sendScene.current = true;
+    schedule();
+  }, [enabled, ready, scene, mapId, schedule]);
+  useEffect(schedule, [camera, camRef, schedule]);
+  useEffect(() => () => {
+    if (pending.current !== null) cancelAnimationFrame(pending.current);
+  }, []);
 
-  return { connected, unsupported, scene };
+  /** The DM's live view moved (players following the DM get it on the next frame). */
+  return { connected, unsupported, scene, cameraMoved: schedule };
 }

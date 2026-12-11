@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CombatCanvas, { type CombatApi, type FogMode, type LightMode, type MeasureMode, type PaintLight, type Ruler, type Selection, type TemplateDraft, type Tool, type WallMode } from '../components/combat/CombatCanvas';
 import { groundAt, heightDiffLabel, straightLineFt, tokenDistanceFt, tokenGap, tokenZ } from '../lib/elevation';
 import { pathDistanceFt, stepPathLimited } from '../lib/distance';
@@ -84,7 +84,8 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   const api = useRef<CombatApi | null>(null);
   const [fogMode, setFogMode] = useState<FogMode>('reveal');
   const [fogBrush, setFogBrush] = useState<number>(3);
-  const [dmCamera, setDmCamera] = useState<Camera | null>(null);
+  /** The DM's view, kept in a ref: panning must not re-render the whole page on every frame. */
+  const dmCamera = useRef<Camera | null>(null);
   const [pinned, setPinned] = useState<Camera | null>(null);
   const followDm = (scenario.players ?? DEFAULT_PLAYERS).followDm;
   const [wallMode, setWallMode] = useState<WallMode>('wall');
@@ -177,7 +178,12 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   // The conditions popup follows what the DM is pointing at, or else the selected token.
   const [dmHover, setDmHover] = useState<string | null>(null);
   const focus = dmHover ?? (selection?.kind === 'token' ? selection.id : null);
-  const { connected, unsupported, scene: playerScene } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach, vis?.dim ?? null, levels, playersReady, sharedRolls);
+  const { connected, unsupported, scene: playerScene, cameraMoved } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach, vis?.dim ?? null, levels, playersReady, sharedRolls);
+
+  const onDmCamera = useCallback((c: Camera) => {
+    dmCamera.current = c;
+    cameraMoved();
+  }, [cameraMoved]);
 
   // Remember every creature that has appeared on a connected players screen, so the turn strip keeps its name
   // later. Nothing counts while no players screen is open (e.g. while the DM prepares the map).
@@ -379,7 +385,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           showFog={split}
           fogMode={fogMode}
           fogBrush={fogBrush}
-          onCamera={setDmCamera}
+          onCamera={onDmCamera}
           wallMode={wallMode}
           visible={visible}
           onHoverToken={setDmHover}
@@ -535,7 +541,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
               connected={connected}
               unsupported={unsupported}
               pinned={pinned}
-              onShowView={() => setPinned(dmCamera)}
+              onShowView={() => setPinned(dmCamera.current)}
               onShowWholeMap={() => setPinned(null)}
               ready={playersReady}
               onReady={setPlayersReady}

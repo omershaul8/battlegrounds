@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { View } from '../types';
 import { fitView, zoomAt } from '../lib/gridMath';
 
@@ -24,21 +24,48 @@ export function useViewport(canvasRef: RefObject<HTMLCanvasElement>, image: HTML
     return () => ro.disconnect();
   }, [canvasRef]);
 
-  // Wheel and trackpad pinch zoom the map, not the page. The listeners sit on the map's box, so pinching over the
-  // buttons floating on the map zooms the map too. Chrome/Firefox/Edge send a pinch as a wheel event with ctrlKey;
-  // Safari sends gesture events.
+  // Pans and zooms are applied at most once per screen frame (mice and trackpads can send events faster than that).
+  const queued = useRef<{ view?: View; zoom?: { at: { x: number; y: number }; f: number } }>({});
+  const frame = useRef(0);
+  const flush = useCallback(() => {
+    frame.current = 0;
+    const q = queued.current;
+    queued.current = {};
+    if (q.view) setView(q.zoom ? zoomAt(q.view, q.zoom.at, q.zoom.f) : q.view);
+    else if (q.zoom) setView((v) => zoomAt(v, q.zoom!.at, q.zoom!.f));
+  }, []);
+  const soon = useCallback(() => {
+    if (!frame.current) frame.current = requestAnimationFrame(flush);
+  }, [flush]);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  /** Move the view while dragging (drawn on the next frame). */
+  const panTo = useCallback((v: View) => {
+    queued.current = { view: v };
+    soon();
+  }, [soon]);
+  const zoomSoon = useCallback((at: { x: number; y: number }, f: number) => {
+    const q = queued.current;
+    q.zoom = q.zoom ? { at, f: q.zoom.f * f } : { at, f };
+    soon();
+  }, [soon]);
+
+  // Wheel and trackpad pinch zoom the map, never the page: Chrome/Firefox/Edge send a pinch as a wheel event with
+  // ctrlKey, Safari sends gesture events. Over the map (and the buttons floating on it) the map zooms at the pointer;
+  // elsewhere on the page a pinch zooms the map about its centre instead of zooming the whole page.
   useEffect(() => {
     const c = canvasRef.current!;
     const box = c.parentElement ?? c;
-    const at = (e: { clientX: number; clientY: number }) => {
+    const at = (e: { clientX: number; clientY: number }, target: EventTarget | null) => {
       const r = c.getBoundingClientRect();
-      return { x: e.clientX - r.left, y: e.clientY - r.top };
+      if (target instanceof Node && box.contains(target)) return { x: e.clientX - r.left, y: e.clientY - r.top };
+      return { x: r.width / 2, y: r.height / 2 };
     };
     const onWheel = (e: WheelEvent) => {
-      if (e.target !== c && !e.ctrlKey) return; // plain scrolling over panels keeps scrolling them
+      const overMap = e.target === c;
+      if (!overMap && !e.ctrlKey) return; // plain scrolling elsewhere keeps scrolling panels
       e.preventDefault();
       const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      setView((v) => zoomAt(v, at(e), Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015))));
+      zoomSoon(at(e, e.target), Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)));
     };
     let last = 1;
     const onGesture = (e: Event) => {
@@ -48,16 +75,17 @@ export function useViewport(canvasRef: RefObject<HTMLCanvasElement>, image: HTML
       else if (e.type === 'gesturechange' && g.scale > 0) {
         const f = g.scale / last;
         last = g.scale;
-        setView((v) => zoomAt(v, at(g), f));
+        zoomSoon(at(g, e.target), f);
       }
     };
-    box.addEventListener('wheel', onWheel, { passive: false });
-    for (const t of ['gesturestart', 'gesturechange', 'gestureend']) box.addEventListener(t, onGesture, { passive: false });
+    const gestures = ['gesturestart', 'gesturechange', 'gestureend'];
+    document.addEventListener('wheel', onWheel, { passive: false });
+    for (const t of gestures) document.addEventListener(t, onGesture, { passive: false });
     return () => {
-      box.removeEventListener('wheel', onWheel);
-      for (const t of ['gesturestart', 'gesturechange', 'gestureend']) box.removeEventListener(t, onGesture);
+      document.removeEventListener('wheel', onWheel);
+      for (const t of gestures) document.removeEventListener(t, onGesture);
     };
-  }, [canvasRef]);
+  }, [canvasRef, zoomSoon]);
 
   const zoomBy = useCallback(
     (f: number) => {
@@ -68,5 +96,5 @@ export function useViewport(canvasRef: RefObject<HTMLCanvasElement>, image: HTML
     [canvasRef],
   );
 
-  return { view, setView, size, fit, zoomBy };
+  return { view, setView, panTo, size, fit, zoomBy };
 }
