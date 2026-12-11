@@ -72,6 +72,13 @@ old `#start` → `#campaigns`.
 - e2e scripts use a scratchpad `start.cjs` helper (welcome → campaign → mode → map) and read
   `battlegrounds:scn:<active id>`.
 
+### New version notice (v1.68)
+The user's browser kept showing an old saved copy of the website (v1.65 while v1.67 was live), so fixes seemed not to
+work. `vite.config.ts` emits `dist/version.json` ({version}); `useNewVersion` (`src/hooks/useNewVersion.ts`) fetches it
+with `cache: 'no-store'` on open, every 5 min and when the tab comes back; if newer, a bar "New version v1.N is out ·
+Reload" (`#new-version`) loads `?v=<N>` (a new address, so the page is fetched fresh). No version.json in dev or the
+artifact = no bar. When the user reports something "not fixed", first ask which version the title shows.
+
 ### Modes (chosen on the campaign page, changeable from the top-bar pill; stored in localStorage `battlegrounds:mode`)
 - **One screen**: everything visible, no player-visibility controls.
 - **Split screen**: DM screen + a players window (`#players`, e.g. on a TV) synced with BroadcastChannel.

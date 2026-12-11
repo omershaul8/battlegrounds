@@ -21,9 +21,21 @@ function appVersion(): string {
   }
 }
 
+const version = appVersion();
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    // version.json next to the page: open pages check it to offer "New version · Reload" (browsers may keep an old page).
+    {
+      name: 'version-file',
+      apply: 'build',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version }) });
+      },
+    },
+  ],
   base: './',
-  define: { __APP_VERSION__: JSON.stringify(appVersion()) },
+  define: { __APP_VERSION__: JSON.stringify(version) },
   test: { environment: 'node' },
 });

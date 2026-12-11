@@ -22,6 +22,7 @@ import { driveChanges } from './storage/cloudQueue';
 import { AuthError } from './storage/drive';
 import { DriveBadge } from './components/CloudBits';
 import PerfOverlay from './components/PerfOverlay';
+import { loadNewVersion, useNewVersion } from './hooks/useNewVersion';
 import { perfCount, perfNote, perfOn, togglePerf } from './lib/perf';
 import { registerMapFile } from './lib/draw';
 
@@ -79,6 +80,7 @@ function useBlobImage(blob: Blob | undefined): HTMLImageElement | null {
 
 export default function App() {
   perfCount('app renders');
+  const newVersion = useNewVersion();
   const camps = useCampaigns();
   const store = useScenario();
   const { scenario } = store;
@@ -324,6 +326,12 @@ export default function App() {
   return (
     <div className="app">
       {perfOn && <PerfOverlay />}
+      {newVersion && (
+        <div className="new-version" role="status" id="new-version">
+          New version v{newVersion} is out (this page is v{APP_VERSION}).
+          <button type="button" className="primary small" onClick={() => loadNewVersion(newVersion)}>Reload</button>
+        </div>
+      )}
       {page !== 'welcome' && (
         <header className="top">
           <h1>Battlegrounds <span className="version" title="Site version">v{APP_VERSION}</span></h1>
