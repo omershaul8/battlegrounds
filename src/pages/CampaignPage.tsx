@@ -22,6 +22,10 @@ interface Props {
   /** Set the party from a scenario's party members. */
   onPartyFrom: (scenarioId: string) => void;
   status: string;
+  /** Where the campaign is saved, e.g. "Kept in your Google Drive". */
+  saveNote?: string;
+  /** Copy this campaign (kept in this browser) to Google Drive; shown when signed in. */
+  onUpload?: () => void;
 }
 
 function ScenarioRow({ r, p, last }: { r: ScenarioRef; p: Props; last: boolean }) {
@@ -91,6 +95,12 @@ export default function CampaignPage(p: Props) {
             onChange={(e) => setName(e.target.value)} onBlur={() => camps.edit(c.id, (x) => renameCampaign(x, name))}
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
         </header>
+        {p.saveNote && (
+          <p className="hint save-note" id="campaign-saved-in">
+            {p.saveNote}
+            {p.onUpload && <> <button type="button" className="small" id="upload-campaign" onClick={p.onUpload}>Upload to Drive</button></>}
+          </p>
+        )}
 
         {last && c.lastPlayed && (
           <section className="continue-card">

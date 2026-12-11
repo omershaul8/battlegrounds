@@ -516,3 +516,26 @@ button.ghost { background: transparent; border-color: transparent; color: var(--
 .top .crumbs .sep { color: var(--muted); }
 .top .crumbs .crumb-here { padding: 4px 8px; font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 760px) { .continue-card { flex-wrap: wrap; } .continue-card img { width: 100%; } }
+
+/* Google sign-in and Drive saving (v1.51) */
+.welcome-error { margin: 0; color: var(--danger-fg); font-size: 13px; }
+.drive-badge { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); font-size: 12px; white-space: nowrap; }
+.drive-badge.ok { color: var(--accent); border-color: var(--accent-line); }
+.drive-badge.warn { color: var(--gold); border-color: rgba(250, 204, 21, .5); }
+.drive-badge button.small { padding: 2px 8px; font-size: 12px; }
+.drive-badge .drive-err { color: var(--danger-fg); white-space: normal; }
+header.top .drive-badge { margin-left: auto; }
+header.top .drive-badge + .mode-pill { margin-left: 0; }
+.account { position: relative; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.account-chip.signed-in { background: var(--surface-2); color: var(--fg); cursor: pointer; padding: 4px 12px 4px 4px; }
+.account-chip img, .account-chip .avatar { width: 24px; height: 24px; border-radius: 50%; }
+.account-chip .avatar { display: grid; place-items: center; background: var(--accent); color: var(--accent-fg); font-weight: 700; font-size: 12px; }
+.account-menu { top: calc(100% + 6px); bottom: auto; width: 260px; }
+.account-menu .hint { margin: 6px 10px; font-size: 12px; }
+.account-err { flex-basis: 100%; margin: 0; color: var(--danger-fg); font-size: 12px; text-align: right; }
+.google-small { display: inline-flex; align-items: center; gap: 6px; background: #fff; color: #1f1f1f; border-color: #dadce0; font-weight: 600; }
+.google-small:hover { background: #f2f2f2; }
+.where-tag { margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-size: 11px; border: 1px solid var(--line-strong); color: var(--muted); }
+.where-tag.drive { color: var(--accent); border-color: var(--accent-line); }
+.save-note { margin: -8px 0 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.toast.inline { position: static; transform: none; align-self: flex-start; border-color: var(--line-strong); }

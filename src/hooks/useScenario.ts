@@ -36,14 +36,18 @@ export function useScenario() {
   // Debounced autosave, flushed right away when the page is about to go away
   // (closing, reloading, or switching this window to the players screen) or another scenario opens.
   const unsaved = useRef<{ id: string; s: Scenario } | null>(null);
+  /** Told after each save of a scenario here (Drive saving listens). */
+  const onSaved = useRef<((id: string) => void) | null>(null);
   const flushNow = () => {
     const u = unsaved.current;
     unsaved.current = null;
-    if (u) saveScenarioById(u.id, u.s).catch(() => {});
+    if (u) saveScenarioById(u.id, u.s).then(() => onSaved.current?.(u.id)).catch(() => {});
   };
+  /** The scenario as just opened: nothing to save until it changes. */
+  const pristine = useRef<Scenario | null>(null);
   useEffect(() => {
     const id = idRef.current;
-    if (!scenario || !id) return;
+    if (!scenario || !id || scenario === pristine.current) return;
     unsaved.current = { id, s: scenario };
     const t = setTimeout(flushNow, 300);
     return () => clearTimeout(t);
@@ -137,14 +141,18 @@ export function useScenario() {
     sync();
     if (!id) return setScenario(null);
     if (s) {
+      pristine.current = s;
       setScenario(s);
-      await saveScenarioById(id, s).catch(() => {});
+      await saveScenarioById(id, s).then(() => onSaved.current?.(id)).catch(() => {});
       return;
     }
     setOpening(true);
     setScenario(null);
     const loaded = await loadScenarioById(id).catch(() => undefined);
-    if (idRef.current === id) setScenario(loaded ?? null);
+    if (idRef.current === id) {
+      pristine.current = loaded ?? null;
+      setScenario(loaded ?? null);
+    }
     setOpening(false);
   }, []);
 
@@ -153,6 +161,7 @@ export function useScenario() {
     activeId,
     opening,
     open,
+    onSaved,
     update,
     change,
     checkpoint,

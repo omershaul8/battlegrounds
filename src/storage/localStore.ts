@@ -81,3 +81,12 @@ export function saveWelcomed(how: 'local' | 'google'): void {
     /* storage unavailable */
   }
 }
+
+/** Back to the welcome screen next time (after signing out). */
+export function clearWelcomed(): void {
+  try {
+    localStorage.removeItem(WELCOMED);
+  } catch {
+    /* storage unavailable */
+  }
+}

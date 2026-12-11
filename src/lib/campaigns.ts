@@ -13,6 +13,17 @@ export interface ScenarioRef {
   thumb?: string;
   createdAt: number;
   updatedAt: number;
+  /** Its files in Google Drive (campaigns kept in Drive). */
+  drive?: { jsonId?: string; mapId?: string; mapKey?: string };
+}
+
+/** Where a campaign is kept in Google Drive: the account and its folder and campaign.json there. */
+export interface DriveLink {
+  account: string;
+  folderId?: string;
+  /** The folder's name as last written (to rename it when the campaign is renamed). */
+  folderName?: string;
+  fileId?: string;
 }
 
 export interface Campaign {
@@ -25,11 +36,22 @@ export interface Campaign {
   party: SavedToken[];
   /** The scenario played last, for "Continue". */
   lastPlayed?: { scenarioId: string; at: number };
+  /** Kept in Google Drive (absent = this browser only). */
+  drive?: DriveLink;
 }
 
-export function newCampaign(name: string, now = Date.now()): Campaign {
-  return { id: uid(), name: name.trim() || 'New campaign', createdAt: now, updatedAt: now, scenarios: [], party: [] };
+export function newCampaign(name: string, now = Date.now(), account?: string): Campaign {
+  return {
+    id: uid(), name: name.trim() || 'New campaign', createdAt: now, updatedAt: now, scenarios: [], party: [],
+    ...(account ? { drive: { account } } : {}),
+  };
 }
+
+/** Campaigns shown to whoever is signed in (or no one): this browser's own, plus that Google account's. */
+export const visibleTo = (account: string | null) => (c: Campaign) => !c.drive || c.drive.account === account;
+
+/** A key for the map image, to upload it to Drive again only when it changes. */
+export const mapKey = (s: Scenario) => `${s.map.name}:${s.map.blob.size}`;
 
 export function scenarioRef(s: Scenario, now = Date.now(), thumb?: string): ScenarioRef {
   return { id: uid(), name: s.name, mapName: s.map.name, ...(thumb ? { thumb } : {}), createdAt: now, updatedAt: now };

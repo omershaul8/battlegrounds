@@ -27,7 +27,7 @@ matches the commit it becomes); `src/version.ts`. The Pages workflow checks out 
 Hash routes: `#welcome`, `#campaigns`, `#campaign/<id>`, `#setup` (map & grid), `#combat`, `#players` (players screen);
 old `#start` → `#campaigns`.
 
-### Campaigns (v1.50, task #43 step 1; Google sign-in + Drive is step 2)
+### Campaigns (v1.50, task #43 step 1) and Google Drive (v1.51, step 2)
 - **Flow**: Welcome (`WelcomePage.tsx`: picture background, "Sign in with Google" disabled "Coming next", `#continue-local`;
   localStorage `battlegrounds:welcomed`) → Campaigns (`CampaignsPage.tsx`: cards with cover thumb, scenarios count,
   last played, ▶ Continue / Open, ⋯ Rename / Delete with inline confirm, New campaign card, "Local only" chip) →
@@ -42,6 +42,28 @@ old `#start` → `#campaigns`.
   `battlegrounds:scenario` into "My campaign" (old key kept as a backup). Thumbnails `src/lib/thumb.ts` (webp 320 px).
 - `useCampaigns` (list, saved on every change); `useScenario` now has `activeId` and `open(id|null, s?)`, autosave
   writes to the id captured at the time. `StartPage` removed; its cards are `src/components/ModeCards.tsx`.
+- **Google sign-in + Drive (v1.51)**: `src/config.ts` (`GOOGLE_CLIENT_ID`, empty until the user creates it per
+  `docs/google-setup.md`; `GOOGLE_ORIGINS`), `src/storage/googleAuth.ts` (GIS token client, scopes openid email
+  profile `drive.file`; token in sessionStorage `battlegrounds:googleToken` ~1 h, account in localStorage
+  `battlegrounds:google`; `signInBlocked()` = no client id, or embedded/other origin like the artifact; dev-only
+  `?fakeDrive` = test account + in-memory Drive `fakeDrive.ts` exposed as `window.__fakeDrive` {failNext, expired}),
+  `drive.ts` (REST v3 client: find/get/createFolder/patch/trash/write multipart, resumable over 4 MB/download;
+  `AuthError` on 401, `DriveError`), `driveSync.ts` (layout `Battlegrounds/<campaign>/campaign.json`,
+  `<scenario>.scenario.json` without the map, `<scenario>.map.<ext>`; files found by appProperties bg=root,
+  bgCampaign, bgKind, bgScenario; map re-uploaded only when `mapKey` (name:size) changes; recreates files deleted in
+  Drive), `cloudQueue.ts` (`CloudQueue`: pending campaigns/scenarios/trash in localStorage `battlegrounds:drivePending`,
+  known file versions `battlegrounds:driveVersions`; sends 10 s after the first change (throttle, not debounce), flush
+  on scenario switch / tab hidden / pagehide; retry 10 s→2 min on network/5xx/429/403; 401 → "reconnect";
+  `refreshCampaigns` adds/replaces/drops from Drive unless unsent changes; `freshenScenario` pulls a newer copy before
+  opening unless local unsent changes are later; `driveChanges(prev,next,quiet)` decides what to mark).
+  `useCloud` hook (user, status, signIn/reconnect/signOut), `useCampaigns` (`listener`, `editQuiet`, `replaceFromCloud`,
+  `all`), `useScenario.onSaved`. `Campaign.drive {account, folderId, folderName, fileId}`, `ScenarioRef.drive {jsonId,
+  mapId, mapKey}`; campaigns shown = this browser's + the signed-in account's (`visibleTo`). UI: Welcome sign-in button
+  (disabled with reason when blocked), `CloudBits.tsx` (`DriveBadge` in the top bar: Saving soon / Saving / ✓ Saved
+  to Drive / Offline – Retry now / Signed out of Google · Reconnect / "Saved in this browser" for local campaigns;
+  `AccountChip` with Sign out), campaign cards tag Drive / This browser + "Upload to Drive", campaign page note,
+  delete = Drive trash. Sign out sends what's left, goes to Welcome. Tests `src/storage/drive.test.ts` (fake Drive),
+  e2e scratchpad `e2e-drive.cjs`.
 - e2e scripts use a scratchpad `start.cjs` helper (welcome → campaign → mode → map) and read
   `battlegrounds:scn:<active id>`.
 
@@ -236,9 +258,10 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   `scenario` (tokens, moveToken with diagonal limit + wall blocker), `conditions`/`conditionIcons`,
   `tokenIcons`, `dice`, `fog`, `walls`, `vision`, `initiative`, `playerView`, `scenarioIO`, `storage`,
   `settings`, `draw`, `renderScene` (shared canvas renderer for both screens).
-- `src/hooks/` – `useScenario` (state, autosave, undo), `useViewport`, `usePlayersBroadcast`.
+- `src/hooks/` – `useScenario` (state, autosave, undo), `useCampaigns`, `useCloud`, `useViewport`, `usePlayersBroadcast`.
+- `src/storage/` – `localStore` (campaigns in IndexedDB), `googleAuth`, `drive`, `driveSync`, `cloudQueue`, `fakeDrive`.
 - `src/sync/` – `transport.ts` interface, `localChannel.ts` (BroadcastChannel). Remote play should add a transport.
-- `src/pages/` – `StartPage`, `SetupPage`, `CombatPage` (wiring, shortcuts, vision/explored, discovery),
+- `src/pages/` – `WelcomePage`, `CampaignsPage`, `CampaignPage`, `SetupPage`, `CombatPage` (wiring, shortcuts, vision/explored, discovery),
   `PlayersPage`. `src/main.tsx` renders `PlayersPage` for `#players`, otherwise `App`.
 - `src/components/combat/` – `CombatCanvas` (interaction), `CombatSidebar`, `ToolBar`, `IconPicker`,
   `ConditionEditor`, `DiceTray`, `PlayersPanel`, `InitiativePanel`; `src/components/TurnStrip.tsx`.
@@ -246,7 +269,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - `.github/workflows/pages.yml` – test, build, deploy on push to `main`.
 
 ## Testing approach
-- `npm test` (Vitest, ~159 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
+- `npm test` (Vitest, ~170 tests). Browser checks were ad-hoc Playwright scripts in the session scratchpad
   (preinstalled Chromium; `NODE_PATH=$(npm root -g)`), driving `npx vite --port 5173`; two pages in one browser
   context test split screen (a test BroadcastChannel listener captures `scene` messages). Scratchpad scripts may
   be gone in a new session; recreate as needed. The test map was a generated 1000×700 PNG with a 70 px grid at
@@ -264,16 +287,11 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-10)
-- Everything up to v1.49 is pushed and deployed. v1.50 (campaigns, locally: task #43 step 1) is committed locally,
-  not pushed.
-- **Next: step 2 (v1.51)** of the approved plan (`/root/.claude/plans/sharded-greeting-coral.md` in the old session):
-  `src/config.ts` (Google OAuth client ID, user creates it: consent screen in Testing mode, test users = allow-list
-  for #39, origins `https://omershaul8.github.io` + `http://localhost:5173`), `googleAuth.ts` (GIS token client,
-  scope `drive.file`), `driveStore.ts` (visible `Battlegrounds/<campaign>/` folders: campaign.json,
-  `<scenario>.scenario.json` without the map + `mapFileId`, map image uploaded once; newer-on-Drive wins on open),
-  `syncedStore.ts` (local at once, Drive every 10 s of changes + on switch + pagehide), Drive status badge, user chip,
-  "Upload to Drive" for local campaigns, `docs/google-setup.md`, fake-fetch tests, dev-only `?fakeDrive`. Sign-in
-  can't work in the artifact preview or be tested from the sandbox.
+- Everything up to v1.49 is pushed and deployed. v1.50 (campaigns, locally) and v1.51 (Google sign-in + Drive, task
+  #43 step 2) are committed locally, not pushed.
+- **Waiting on the user**: create the OAuth client ID (Testing mode, test users = allow-list for #39) per
+  `docs/google-setup.md` and give it to Claude for `src/config.ts`. Real Google sign-in has never been tested (Google
+  is unreachable from the sandbox and sign-in can't work in the artifact); expect to fix what the user reports.
 - **Task list** (not in the repo): Claude Sheet https://claude.ai/artifact/6yNziGKfZ9DWejAN8WYaDZ, sheet "Tasks"
   (#, Task, Status, Area, Priority, Version, GitHub = Not committed / Committed / Uploaded, Notes). Keep it updated:
   add new asks, set Version + GitHub "Committed" on commit and "Uploaded" on push. Open: #2 remote players mode, #29 player privacy, #39 user management (owner approves users), #40 auto save to
