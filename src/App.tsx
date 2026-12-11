@@ -127,8 +127,8 @@ export default function App() {
         togglePerf();
       }
     };
-    window.addEventListener('keydown', on);
-    return () => window.removeEventListener('keydown', on);
+    window.addEventListener('keydown', on, true);
+    return () => window.removeEventListener('keydown', on, true);
   }, []);
 
   // Once the campaigns are loaded, reopen the scenario that was open last time.

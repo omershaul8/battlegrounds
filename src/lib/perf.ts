@@ -25,9 +25,11 @@ export function togglePerf(): void {
     /* storage unavailable */
   }
   // Drop ?perf from the address, or it would turn the readout straight back on.
+  // (Going to the same address with a #… part doesn't reload the page, so reload then.)
   const u = new URL(location.href);
   u.searchParams.delete('perf');
-  location.replace(u.toString());
+  if (u.toString() === location.href) location.reload();
+  else location.replace(u.toString());
 }
 
 interface Series {
