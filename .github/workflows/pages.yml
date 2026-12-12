@@ -24,6 +24,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # The one-file build (as in the Claude preview) is also published, for comparing the two (lag tests).
+      - run: node scripts/build-artifact.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

@@ -115,7 +115,13 @@ rendering; 24 fps even idle. "Reduce visual effects" became **Light mode** (`src
 (localStorage `battlegrounds:lite` = '1' / 'off'); CSS `lite` class + map canvases at 1 canvas px per CSS px
 (`canvasRatio()`) + `getContext('2d', {willReadFrequently: true})` (`ctxOptions()`, CPU canvas instead of SwiftShader
 GL) for map canvas, tiles and copies; toggling reloads. Readout: "light mode: on (automatic …)/(your choice)". Note:
-the readout's own rAF loop keeps frames running, so its idle fps shows the browser's max on that machine. Align a 5 ft grid: square size, offset, drag grid, two-point
+the readout's own rAF loop keeps frames running, so its idle fps shows the browser's max on that machine.
+Later finding: in the SAME Edge window, the Claude preview tab runs at 60 fps with "Intel(R) Graphics Direct3D11"
+while the github.io tab runs at 24 fps with SwiftShader (also in InPrivate; edge://gpu all hardware accelerated; no
+Enhanced security; Startup boost off made no difference). v1.73 adds two diagnostic pages on Pages: `public/gputest.html`
+(bare canvas animation + fps + WebGL renderer, no app code) and the one-file build `battlegrounds-artifact.html` (the
+workflow now also runs `node scripts/build-artifact.mjs`), to tell "github.io treated differently by Edge" from "the
+multi-file build". Align a 5 ft grid: square size, offset, drag grid, two-point
 calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image pixels; tokens etc. in grid cells.
 
 ### Combat (page 2)

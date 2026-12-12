@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Graphics test</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #070b14; color: #e3ebff; font: 14px system-ui, sans-serif; }
+  #info { position: fixed; left: 12px; top: 12px; padding: 10px 12px; background: rgba(0,0,0,.8); border-radius: 8px; line-height: 1.5; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">Measuring…</div>
+<script>
+  // A bare page with no Battlegrounds code: a moving pattern, the frame rate and the graphics renderer.
+  const c = document.getElementById('c');
+  const info = document.getElementById('info');
+  const g = c.getContext('2d');
+  let renderer = 'unknown';
+  try {
+    const gl = document.createElement('canvas').getContext('webgl');
+    const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    renderer = gl ? String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : 'no WebGL';
+  } catch (e) { renderer = 'error: ' + e.message; }
+  let frames = 0, fps = 0, since = performance.now(), worst = 0, last = since;
+  function frame(t) {
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const s = 60 * dpr, off = (t / 10) % s;
+    g.fillStyle = '#c9b88a'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#7a5c3a';
+    for (let y = -s; y < h + s; y += s) for (let x = -s; x < w + s; x += s) if (((x + y) / s) % 2 === 0) g.fillRect(x + off, y + off / 2, s, s);
+    frames++; worst = Math.max(worst, t - last); last = t;
+    if (t - since >= 1000) {
+      fps = Math.round(frames * 1000 / (t - since));
+      info.innerHTML = '<b>' + fps + ' fps</b> · slowest frame ' + worst.toFixed(0) + ' ms<br>graphics: ' + renderer +
+        '<br>window ' + innerWidth + '×' + innerHeight + ' · screen ×' + dpr + '<br>address: ' + location.host;
+      frames = 0; since = t; worst = 0;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+</script>
+</body>
+</html>
