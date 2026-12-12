@@ -8,6 +8,7 @@ import type { LightLevel } from '../types';
 import { uid } from '../lib/scenario';
 import { createLocalChannel } from '../sync/localChannel';
 import { HEARTBEAT_MS, TIMEOUT_MS, type Transport } from '../sync/transport';
+import type { RoomHost } from '../sync/room';
 
 const mapIds = new WeakMap<Blob, string>();
 function mapIdFor(blob: Blob): string {
@@ -38,6 +39,8 @@ export function usePlayersBroadcast(
   ready = true,
   /** Dice rolls the DM shared with players (the last few). */
   rolls: SharedRoll[] = NO_ROLLS,
+  /** Remote play: the game room to send through (instead of this browser's other windows). */
+  remote: RoomHost | null = null,
 ) {
   const transport = useRef<Transport | null>(null);
   const seen = useRef(new Map<string, number>());
@@ -61,6 +64,24 @@ export function usePlayersBroadcast(
 
   useEffect(() => {
     if (!enabled) return;
+    if (remote) {
+      // The room replays the current state to each player who connects, so it only needs to be kept up to date.
+      transport.current = remote;
+      const offPlayers = remote.onPlayers((ps) => setConnected(ps.filter((p) => p.status !== 'connecting').length));
+      const beat = setInterval(() => remote.send({ type: 'heartbeat' }), HEARTBEAT_MS);
+      if (latest.current.ready) {
+        const { scenario: s, ruler: r, visible: v, focus: f, reach: m, dim: dm, levels: lv, rolls: rl } = latest.current;
+        const id = mapIdFor(s.map.blob);
+        remote.send({ type: 'map', mapId: id, blob: s.map.blob });
+        remote.send({ type: 'scene', mapId: id, scene: toPlayerScene(s, { ruler: r, camera: cam(), visible: v, focus: f, reach: m, dim: dm, levels: lv, rolls: rl }) });
+      } else remote.send({ type: 'standby' });
+      return () => {
+        clearInterval(beat);
+        offPlayers();
+        transport.current = null;
+        setConnected(0);
+      };
+    }
     const t = createLocalChannel();
     if (!t) {
       setUnsupported(true);
@@ -111,7 +132,8 @@ export function usePlayersBroadcast(
       seen.current.clear();
       setConnected(0);
     };
-  }, [enabled]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, remote]);
 
   // Ready switched: show the map (map first, then the scene that refers to it) or go back to the loading screen.
   const firstReady = useRef(true);

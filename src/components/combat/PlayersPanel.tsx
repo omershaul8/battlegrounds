@@ -2,6 +2,20 @@ import type { Camera, Scenario } from '../../types';
 import { DEFAULT_PLAYERS } from '../../types';
 import type { ScenarioStore } from '../../hooks/useScenario';
 import { NO_FOG, coverAll, revealAll } from '../../lib/fog';
+import { useState } from 'react';
+import type { RoomState } from '../../hooks/useRemoteRoom';
+import type { RoomPlayer } from '../../sync/room';
+import { formatRoomCode, joinLink } from '../../sync/roomCode';
+
+/** Remote play: the game room shown in the players strip. */
+export interface RemoteInfo {
+  state: RoomState;
+  players: RoomPlayer[];
+  onEnd: () => void;
+  onNew: () => void;
+  onRetry: () => void;
+  onLook: () => void;
+}
 
 interface StripProps {
   scenario: Scenario;
@@ -14,19 +28,91 @@ interface StripProps {
   /** The DM is ready to show the map; otherwise players see the loading screen. */
   ready: boolean;
   onReady: (ready: boolean) => void;
+  /** Remote players mode: the room instead of the second-window controls. */
+  remote?: RemoteInfo | null;
+}
+
+const STATUS_LABEL: Record<RoomPlayer['status'], string> = { connecting: 'connecting…', direct: 'direct', relay: 'via relay' };
+
+function RemoteRoom({ info }: { info: RemoteInfo }) {
+  const { state, players } = info;
+  const [copied, setCopied] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  if (state.status === 'starting' || state.status === 'off') return <p className="room-note" role="status">Opening a game room…</p>;
+  if (state.status === 'error') {
+    return (
+      <div className="room-note error" role="alert">
+        {state.message} <button type="button" className="small" onClick={info.onRetry}>Try again</button>
+      </div>
+    );
+  }
+  if (state.status === 'ended') {
+    return (
+      <div className="room-note">
+        The game has ended. <button type="button" id="room-new" className="small" onClick={info.onNew}>Start a new game</button>
+      </div>
+    );
+  }
+  const link = joinLink(state.code);
+  const copy = () => {
+    const done = () => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    };
+    navigator.clipboard?.writeText(link).then(done, () => window.getSelection()?.selectAllChildren(document.getElementById('room-code')!));
+  };
+  return (
+    <div className="room">
+      <div className="strip-row">
+        <span className="room-code-label">Room code</span>
+        <code id="room-code" className="room-code" title={link}>{formatRoomCode(state.code)}</code>
+        <button type="button" id="room-copy" className="small" onClick={copy} title={`Copy the link players open to join:\n${link}`}>
+          {copied ? 'Copied ✓' : 'Copy link'}
+        </button>
+      </div>
+      <ul className="room-players" aria-label="Players in the game">
+        {players.length === 0 && <li className="empty">No players yet. Send them the link, or the code to type at …/#join.</li>}
+        {players.map((p) => (
+          <li key={p.uid} className={`room-player ${p.status}`}>
+            <span className="dot" aria-hidden="true" />
+            <span className="name">{p.name}</span>
+            <span className="via" title={p.status === 'relay' ? 'Their network blocks direct links; updates go through the relay and may be slower.' : undefined}>
+              {STATUS_LABEL[p.status]}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="row">
+        <button type="button" id="room-look" className="small" onClick={info.onLook} title="Players' screens move to what you're looking at now">
+          Everyone look here
+        </button>
+        {confirmEnd ? (
+          <>
+            <button type="button" id="room-end-yes" className="small danger" onClick={() => { setConfirmEnd(false); info.onEnd(); }}>End for everyone</button>
+            <button type="button" className="small" onClick={() => setConfirmEnd(false)}>Cancel</button>
+          </>
+        ) : (
+          <button type="button" id="room-end" className="small" onClick={() => setConfirmEnd(true)}>End game</button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 const setPlayersIn = (store: ScenarioStore) => (patch: Partial<typeof DEFAULT_PLAYERS>) =>
   store.update((s) => ({ ...s, players: { ...DEFAULT_PLAYERS, ...s.players, ...patch } }));
 
 /** Sidebar: the players screen at a glance (connection, open it, whose view it follows). */
-export function PlayersStrip({ scenario, store, connected, unsupported, pinned, onShowView, onShowWholeMap, ready, onReady }: StripProps) {
+export function PlayersStrip({ scenario, store, connected, unsupported, pinned, onShowView, onShowWholeMap, ready, onReady, remote }: StripProps) {
   const players = { ...DEFAULT_PLAYERS, ...scenario.players };
   const setPlayers = setPlayersIn(store);
   return (
     <section className="players-strip" aria-label="Players screen">
+      {remote && <RemoteRoom info={remote} />}
       <div className="strip-row">
-        {unsupported ? (
+        {remote ? (
+          <span className="conn">Players who pick “Follow DM” see:</span>
+        ) : unsupported ? (
           <span className="conn" role="status">This browser can't link two windows</span>
         ) : (
           <span className={`conn${connected ? ' on' : ''}`} role="status" title="Players screen">
@@ -34,10 +120,10 @@ export function PlayersStrip({ scenario, store, connected, unsupported, pinned, 
             {connected ? `Connected (${connected})` : 'No players screen'}
           </span>
         )}
-        <a className="button small" href="#players" target="_blank" rel="noopener" title="Open the players screen in a new window">Open</a>
-        <label className="check" title="The players screen shows what you're looking at">
+        {!remote && <a className="button small" href="#players" target="_blank" rel="noopener" title="Open the players screen in a new window">Open</a>}
+        <label className="check" title={remote ? 'Players who choose "Follow DM" see what you\'re looking at' : 'The players screen shows what you\'re looking at'}>
           <input id="players-follow" type="checkbox" checked={players.followDm} onChange={(e) => setPlayers({ followDm: e.target.checked })} />
-          Follow me
+          {remote ? 'My view' : 'Follow me'}
         </label>
       </div>
       {!players.followDm && (

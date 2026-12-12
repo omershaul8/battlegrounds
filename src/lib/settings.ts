@@ -5,7 +5,7 @@ export type Mode = 'local' | 'split' | 'remote';
 export const MODES: { id: Mode; title: string; summary: string; available: boolean }[] = [
   { id: 'local', title: 'One screen', summary: 'Everyone looks at the same screen. What you see is what the table sees.', available: true },
   { id: 'split', title: 'Split screen', summary: 'You get a DM screen; a second window on a TV or monitor shows only what you reveal.', available: true },
-  { id: 'remote', title: 'Remote players', summary: 'Players join from their own devices with a room code and move their own tokens.', available: false },
+  { id: 'remote', title: 'Remote players', summary: 'Players join from their own phones, tablets or computers with a room code or link.', available: true },
 ];
 
 const KEY = 'battlegrounds:mode';
@@ -13,7 +13,7 @@ const KEY = 'battlegrounds:mode';
 export function loadMode(): Mode | null {
   try {
     const v = localStorage.getItem(KEY);
-    return v === 'local' || v === 'split' ? v : null;
+    return v === 'local' || v === 'split' || v === 'remote' ? v : null;
   } catch {
     return null;
   }

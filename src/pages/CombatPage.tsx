@@ -13,6 +13,7 @@ import InitiativePanel from '../components/combat/InitiativePanel';
 import { PlayersSettings, PlayersStrip } from '../components/combat/PlayersPanel';
 import SettingsDrawer, { type SettingsTab } from '../components/combat/SettingsDrawer';
 import { usePlayersBroadcast } from '../hooks/usePlayersBroadcast';
+import { useRemoteRoom } from '../hooks/useRemoteRoom';
 import type { Mode } from '../lib/settings';
 import { BRUSH_SIZES, NO_FOG, mapCellBounds } from '../lib/fog';
 
@@ -48,7 +49,10 @@ function fileName(name: string) {
 
 export default function CombatPage({ image, scenario, store, onImport, importStatus, mode }: Props) {
   perfCount('combat page renders');
-  const split = mode === 'split';
+  // "split" = someone else is watching: a second window (split screen) or players' own devices (remote).
+  const remoteMode = mode === 'remote';
+  const split = mode === 'split' || remoteMode;
+  const room = useRemoteRoom(remoteMode);
   const [tool, setTool] = useState<Tool>('select');
   const [selection, setSelection] = useState<Selection>(null);
   const [draft, setDraft] = useState<TemplateDraft>({ kind: 'circle', sizeFt: 20, color: AREA_COLORS[0] });
@@ -180,7 +184,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   // The conditions popup follows what the DM is pointing at, or else the selected token.
   const [dmHover, setDmHover] = useState<string | null>(null);
   const focus = dmHover ?? (selection?.kind === 'token' ? selection.id : null);
-  const { connected, unsupported, scene: playerScene, cameraMoved } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach, vis?.dim ?? null, levels, playersReady, sharedRolls);
+  const { connected, unsupported, scene: playerScene, cameraMoved } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach, vis?.dim ?? null, levels, playersReady, sharedRolls, room.host);
 
   const onDmCamera = useCallback((c: Camera) => {
     dmCamera.current = c;
@@ -547,6 +551,14 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
               onShowWholeMap={() => setPinned(null)}
               ready={playersReady}
               onReady={setPlayersReady}
+              remote={remoteMode ? {
+                state: room.state,
+                players: room.players,
+                onEnd: room.endGame,
+                onNew: room.newGame,
+                onRetry: room.retry,
+                onLook: () => dmCamera.current && room.look(dmCamera.current),
+              } : null}
             />
           ) : null
         }

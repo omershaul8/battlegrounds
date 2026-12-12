@@ -6,3 +6,15 @@ export const GOOGLE_CLIENT_ID = '107231088083-4nfi36d9labsmld98bhh2p1fk7h7tq1h.a
 
 /** Sites the client ID allows sign-in from (its "Authorised JavaScript origins" in Google Cloud). */
 export const GOOGLE_ORIGINS = ['https://omershaul8.github.io', 'http://localhost:5173'];
+
+/**
+ * Firebase, used only for remote play: players' browsers meet the DM's there, then connect directly
+ * (see docs/firebase-setup.md). These values are public too. Empty apiKey = remote play isn't set up.
+ */
+export const FIREBASE = {
+  apiKey: '',
+  authDomain: '',
+  databaseURL: '',
+  projectId: '',
+  appId: '',
+};

@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest';
+import { formatRoomCode, newRoomCode, parseRoomCode } from './roomCode';
+import { Decoder, encode, mapToFrames } from './wire';
+import { fakeServer } from './fakeDb';
+import { fakeRtc } from './rtc';
+import { MAX_PLAYERS, RoomGuest, RoomHost, type GuestStatus } from './room';
+import type { SyncMessage } from './transport';
+import type { PlayerScene } from '../lib/playerView';
+
+const wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+async function until(fn: () => boolean, ms = 3000) {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error('timed out');
+    await wait(5);
+  }
+}
+const scene = (n: number) => ({ type: 'scene', mapId: 'm1', scene: { n, camera: null } as unknown as PlayerScene }) as SyncMessage;
+
+describe('room codes', () => {
+  it('makes 8-character codes from the safe alphabet and reads them back however typed', () => {
+    const c = newRoomCode();
+    expect(c).toMatch(/^[A-HJKMNP-TV-Z2-9]{8}$/);
+    expect(formatRoomCode('WXYZK7QM')).toBe('WXYZ-K7QM');
+    expect(parseRoomCode('wxyz-k7qm')).toBe('WXYZK7QM');
+    expect(parseRoomCode(' WXYZ K7QM ')).toBe('WXYZK7QM');
+    expect(parseRoomCode('https://x.io/battlegrounds/#join/WXYZ-K7QM')).toBe('WXYZK7QM');
+    expect(parseRoomCode('WXYZ-K7Q')).toBeNull();
+    expect(parseRoomCode('WOLF-K7QM')).toBeNull(); // O is never used
+  });
+});
+
+describe('wire frames', () => {
+  it('sends ordinary messages as one frame', () => {
+    const d = new Decoder();
+    const frames = encode({ type: 'camera', camera: null }) as string[];
+    expect(frames).toHaveLength(1);
+    expect(d.push(frames[0])).toEqual({ type: 'camera', camera: null });
+  });
+
+  it('splits a map into pieces and puts it back together', async () => {
+    const bytes = new Uint8Array(10_000).map((_, i) => i % 251);
+    const blob = new Blob([bytes], { type: 'image/png' });
+    const frames = await mapToFrames('m9', blob, 3000);
+    expect(frames).toHaveLength(1 + 4);
+    const d = new Decoder();
+    let out: SyncMessage | null = null;
+    for (const f of frames) out = d.push(f) ?? out;
+    expect(out?.type).toBe('map');
+    const m = out as Extract<SyncMessage, { type: 'map' }>;
+    expect(m.mapId).toBe('m9');
+    expect(m.blob.type).toBe('image/png');
+    expect(new Uint8Array(await m.blob.arrayBuffer())).toEqual(bytes);
+    expect(d.push('not json')).toBeNull();
+  });
+});
+
+function setup(opts: { blocked?: boolean } = {}) {
+  const server = fakeServer();
+  const rtc = fakeRtc(opts);
+  const host = new RoomHost(server.client('dm'), rtc);
+  const join = (name: string, uid = name, forceRelay = false, code = host.code) => {
+    const db = server.client(uid);
+    const g = new RoomGuest(db, rtc, code, name, { forceRelay, directWaitMs: 50 });
+    const got: SyncMessage[] = [];
+    const statuses: GuestStatus[] = [];
+    g.subscribe((m) => got.push(m));
+    g.onStatus((s) => statuses.push(s));
+    g.start();
+    return { g, db, got, statuses };
+  };
+  return { server, rtc, host, join };
+}
+
+describe('remote room', () => {
+  it('a player links directly, leaves the database, and gets the current state', async () => {
+    const { host, join } = setup();
+    await host.open();
+    host.send({ type: 'map', mapId: 'm1', blob: new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }) });
+    host.send(scene(1));
+    const p = join('Ana');
+    await until(() => p.g.status === 'direct');
+    await until(() => p.got.some((m) => m.type === 'scene'));
+    expect(p.got.map((m) => m.type)).toEqual(['map', 'scene']);
+    await until(() => !p.db.online);
+    expect(host.players()).toEqual([{ uid: 'Ana', name: 'Ana', status: 'direct' }]);
+    // Later updates arrive over the direct link while the player is offline from the database.
+    host.send(scene(2));
+    await until(() => p.got.filter((m) => m.type === 'scene').length === 2);
+    host.close();
+  });
+
+  it('a player whose network blocks direct links uses the relay', async () => {
+    const { host, join } = setup({ blocked: true });
+    await host.open();
+    host.send({ type: 'standby' });
+    const p = join('Bo');
+    await until(() => p.g.status === 'relay', 2000);
+    await until(() => host.players()[0]?.status === 'relay');
+    await until(() => p.got.some((m) => m.type === 'standby'));
+    expect(p.db.online).toBe(true);
+    // The relay sends only the latest of quick scene updates.
+    for (let i = 0; i < 10; i++) host.send(scene(i));
+    await wait(600);
+    const scenes = p.got.filter((m) => m.type === 'scene') as Extract<SyncMessage, { type: 'scene' }>[];
+    expect(scenes.length).toBeLessThan(4);
+    expect((scenes[scenes.length - 1].scene as unknown as { n: number }).n).toBe(9);
+    host.close();
+  });
+
+  it('waits for a game that is not there yet, then joins', async () => {
+    const { host, join } = setup();
+    const p = join('Cy');
+    await until(() => p.g.status === 'waiting-dm');
+    await host.open();
+    await until(() => p.g.status === 'direct');
+    host.close();
+  });
+
+  it('tells players when the DM ends the game, and drops a player who leaves', async () => {
+    const { host, join } = setup({ blocked: true });
+    await host.open();
+    const a = join('A', 'a', true);
+    const b = join('B', 'b', true);
+    await until(() => host.players().length === 2 && host.players().every((p) => p.status === 'relay'));
+    b.g.close();
+    await until(() => host.players().length === 1);
+    host.close(true);
+    await until(() => a.g.status === 'ended');
+  });
+
+  it('turns away players beyond the limit', async () => {
+    const { host, join } = setup({ blocked: true });
+    await host.open();
+    const ps = Array.from({ length: MAX_PLAYERS + 1 }, (_, i) => join(`P${i}`, `p${i}`, true));
+    await until(() => ps.some((p) => p.g.status === 'full'));
+    expect(host.players()).toHaveLength(MAX_PLAYERS);
+    host.close();
+  });
+
+  it('a relayed player reconnects when the DM comes back after dropping off', async () => {
+    const { server, rtc, join } = setup({ blocked: true });
+    const dmDb = server.client('dm2');
+    const host = new RoomHost(dmDb, rtc);
+    await host.open();
+    const p = join('Di', 'di', true, host.code);
+    await until(() => p.g.status === 'relay');
+    dmDb.goOffline(); // the server removes the room
+    await until(() => p.g.status === 'waiting-dm');
+    dmDb.goOnline();
+    await until(() => p.g.status === 'relay');
+    await until(() => host.players().length === 1);
+    host.close();
+  });
+});

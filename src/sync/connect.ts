@@ -1,0 +1,29 @@
+import { firebaseDb, type SignalDb } from './signalDb';
+import { crossTabServer, type FakeServer } from './fakeDb';
+import { browserRtc, type Rtc } from './rtc';
+
+const params = () => new URLSearchParams(window.location.search);
+
+/** Dev builds only: `?fakeRoom` runs remote play through an in-browser stand-in for Firebase (tabs of this browser). */
+export const fakeRoom = import.meta.env.DEV && params().has('fakeRoom');
+/** Dev builds only: `?forceRelay` makes a player skip the direct link. */
+export const forceRelay = import.meta.env.DEV && params().has('forceRelay');
+
+let fake: FakeServer | null = null;
+
+/** The database where players meet the DM: Firebase, or the dev stand-in. */
+export async function roomDb(): Promise<SignalDb> {
+  if (fakeRoom) {
+    fake ??= crossTabServer();
+    // Let the snapshot from other tabs arrive first.
+    await new Promise((r) => setTimeout(r, 150));
+    const client = fake.client();
+    window.addEventListener('pagehide', () => client.disconnect());
+    return client;
+  }
+  return firebaseDb();
+}
+
+export function roomRtc(): Rtc | null {
+  return browserRtc();
+}

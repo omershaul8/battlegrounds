@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Point, View } from '../types';
+import type { Camera, Point, View } from '../types';
 import type { PlayerScene } from '../lib/playerView';
 import { cellsInTemplate } from '../lib/templates';
 import { drawScene, viewForCamera } from '../lib/renderScene';
@@ -14,10 +14,24 @@ import PerfOverlay from '../components/PerfOverlay';
 import { perfOn, perfTime } from '../lib/perf';
 import { registerMapFile } from '../lib/draw';
 import RollCards from '../components/RollCards';
+import type { GuestStatus, RoomGuest } from '../sync/room';
+import { formatRoomCode } from '../sync/roomCode';
+import { fakeRoom } from '../sync/connect';
 
 type Status = 'waiting' | 'standby' | 'live' | 'lost' | 'unsupported';
 
-function PlayersCanvas({ image, scene }: { image: HTMLImageElement; scene: PlayerScene }) {
+interface CanvasProps {
+  image: HTMLImageElement;
+  scene: PlayerScene;
+  /** Use the DM's view when the DM shares one (split screen: always; remote: the player's choice). */
+  followDm?: boolean;
+  /** Remote: the player moved the map themselves, which stops following the DM. */
+  onUnfollow?: () => void;
+  /** Remote: "everyone look here" from the DM (n changes each time). */
+  look?: { camera: Camera; n: number } | null;
+}
+
+function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look }: CanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const local = useViewport(canvasRef, image);
   const mapReady = useMapReady();
@@ -26,7 +40,9 @@ function PlayersCanvas({ image, scene }: { image: HTMLImageElement; scene: Playe
   const drag = useRef<{ start: Point; view: View } | null>(null);
   /** Token under a mouse on the players screen itself, if anyone uses one there. */
   const [hover, setHover] = useState<string | null>(null);
-  const following = !!scene.camera;
+  const following = followDm && !!scene.camera;
+  const pointers = useRef(new Map<number, Point>());
+  const pinch = useRef<{ d: number; mid: Point; view: View } | null>(null);
   const tplCells = useMemo(() => new Map(scene.templates.map((t) => [t.id, cellsInTemplate(t)])), [scene.templates]);
 
   useEffect(() => {
@@ -40,14 +56,38 @@ function PlayersCanvas({ image, scene }: { image: HTMLImageElement; scene: Playe
     }
   }, [scene.tokens]);
 
-  // When the DM stops sharing a view, start from the whole map.
+  const { w, h } = local.size;
+  const view = following ? viewForCamera(scene.camera, image, w, h) : local.view;
+  const shown = useRef(view);
+  shown.current = view;
+
+  // When the DM stops sharing a view: the TV starts from the whole map; a remote player keeps what they were seeing.
+  const wasFollowing = useRef(following);
   useEffect(() => {
-    if (!following) local.fit();
+    if (wasFollowing.current && !following) {
+      if (onUnfollow) local.setView(shown.current);
+      else local.fit();
+    }
+    wasFollowing.current = following;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [following]);
 
-  const { w, h } = local.size;
-  const view = following ? viewForCamera(scene.camera, image, w, h) : local.view;
+  // "Everyone look here".
+  useEffect(() => {
+    if (!look || w === 0) return;
+    local.setView(viewForCamera(look.camera, image, w, h));
+    onUnfollow?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [look?.n]);
+
+  /** A remote player taking the map: keep the current picture and stop following. Returns whether they may move it. */
+  const takeOver = (): boolean => {
+    if (!following) return true;
+    if (!onUnfollow) return false;
+    local.setView(shown.current);
+    onUnfollow();
+    return true;
+  };
 
   useEffect(() => {
     if (w === 0 || h === 0) return;
@@ -79,33 +119,102 @@ function PlayersCanvas({ image, scene }: { image: HTMLImageElement; scene: Playe
     return null;
   };
 
+  const toLocal = (e: { clientX: number; clientY: number }): Point => {
+    const r = canvasRef.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const pinchInfo = () => {
+    const [a, b] = [...pointers.current.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  };
+
   return (
     <canvas
       ref={canvasRef}
       data-testid="players-canvas"
-      style={{ cursor: following ? 'default' : 'grab' }}
+      style={{ cursor: following && !onUnfollow ? 'default' : 'grab' }}
+      onWheelCapture={() => {
+        takeOver();
+      }}
       onPointerDown={(e) => {
-        if (following) return;
+        if (!takeOver()) return;
         (e.target as Element).setPointerCapture(e.pointerId);
-        drag.current = { start: { x: e.clientX, y: e.clientY }, view: local.view };
+        pointers.current.set(e.pointerId, toLocal(e));
+        const v = following ? shown.current : local.view;
+        if (pointers.current.size === 2) {
+          // Two fingers: pinch to zoom (and move).
+          drag.current = null;
+          pinch.current = { ...pinchInfo(), view: v };
+        } else if (pointers.current.size === 1) {
+          drag.current = { start: { x: e.clientX, y: e.clientY }, view: v };
+        }
       }}
       onPointerMove={(e) => {
+        if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, toLocal(e));
+        const p = pinch.current;
+        if (p && pointers.current.size >= 2) {
+          const { d, mid } = pinchInfo();
+          const scale = Math.min(40, Math.max(0.02, p.view.scale * (d / p.d)));
+          const ix = (p.mid.x - p.view.x) / p.view.scale;
+          const iy = (p.mid.y - p.view.y) / p.view.scale;
+          local.panTo({ scale, x: mid.x - ix * scale, y: mid.y - iy * scale });
+          return;
+        }
         const d = drag.current;
         if (!d) setHover(tokenUnder(e.clientX, e.clientY));
         if (!d || following) return;
         local.panTo({ ...d.view, x: d.view.x + e.clientX - d.start.x, y: d.view.y + e.clientY - d.start.y });
       }}
-      onPointerUp={() => (drag.current = null)}
-      onPointerCancel={() => (drag.current = null)}
+      onPointerUp={(e) => {
+        pointers.current.delete(e.pointerId);
+        pinch.current = null;
+        drag.current = null;
+      }}
+      onPointerCancel={(e) => {
+        pointers.current.delete(e.pointerId);
+        pinch.current = null;
+        drag.current = null;
+      }}
       onPointerLeave={() => setHover(null)}
     />
   );
 }
 
-/** The players screen: shows only what the DM screen sends. Never reads the DM's saved data. */
-export default function PlayersPage() {
+/** Remote play: what the room connection is doing, for the player. */
+function remoteScreen(status: GuestStatus, code: string, everLive: boolean): { status: string; hint?: string; busy?: boolean } | null {
+  switch (status) {
+    case 'joining':
+      return { status: 'Joining the game…' };
+    case 'waiting-dm':
+      return everLive
+        ? { status: 'Lost the DM — waiting for them to come back…', hint: 'This screen reconnects by itself when the DM\u2019s game is open again.' }
+        : { status: `No game with code ${formatRoomCode(code)} is open right now`, hint: 'If the DM is still starting it, this screen joins by itself. Otherwise check the code with your DM.' };
+    case 'reconnecting':
+      return everLive ? null : { status: 'Connecting to the DM…' };
+    case 'ended':
+      return { status: 'The DM ended the game.', hint: 'Thanks for playing!', busy: false };
+    case 'full':
+      return { status: 'This game is full.', hint: 'Ask your DM — a game takes up to 12 players.', busy: false };
+    default:
+      return null;
+  }
+}
+
+/**
+ * The players screen: shows only what the DM screen sends. Never reads the DM's saved data.
+ * Split screen: a second window of this browser. Remote play: `guest` links it to the DM's computer.
+ */
+export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | null; onLeave?: () => void } = {}) {
+  const remote = !!guest;
   const [status, setStatus] = useState<Status>('waiting');
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [guestStatus, setGuestStatus] = useState<GuestStatus>(guest?.status ?? 'joining');
+  const [everLive, setEverLive] = useState(false);
+  const [followDm, setFollowDm] = useState(true);
+  const [look, setLook] = useState<{ camera: Camera; n: number } | null>(null);
+  const [relaySince, setRelaySince] = useState(0);
+  const [relayOpen, setRelayOpen] = useState(false);
+  const [, setNow] = useState(0);
 
   useEffect(() => {
     const on = () => setIsFullscreen(!!document.fullscreenElement);
@@ -118,8 +227,23 @@ export default function PlayersPage() {
   const lastHeard = useRef(0);
 
   useEffect(() => {
+    if (!guest) return;
+    return guest.onStatus((st) => {
+      setGuestStatus(st);
+      if (st === 'relay') setRelaySince(Date.now());
+    });
+  }, [guest]);
+
+  // In full screen the relay notice shows only for a few seconds after the relay starts.
+  useEffect(() => {
+    if (!relaySince) return;
+    const t = setTimeout(() => setNow(Date.now()), 5100);
+    return () => clearTimeout(t);
+  }, [relaySince]);
+
+  useEffect(() => {
     document.title = 'Battlegrounds – Players';
-    const t = createLocalChannel();
+    const t = guest ?? createLocalChannel();
     if (!t) {
       setStatus('unsupported');
       return;
@@ -128,13 +252,20 @@ export default function PlayersPage() {
     let objectUrl: string | null = null;
     const off = t.subscribe((m) => {
       if (m.type === 'hello' || m.type === 'bye') return;
+      // Dev `?fakeRoom` test hook: what reached this player.
+      if (fakeRoom && m.type !== 'map') ((window as unknown as { __playerMsgs?: unknown[] }).__playerMsgs ??= []).push(m);
       lastHeard.current = Date.now();
       if (m.type === 'dm-closed') {
-        setStatus('lost');
+        // Remote: the room connection reports what happens next (reconnecting, or the game ended).
+        if (!guest) setStatus('lost');
         return;
       }
       if (m.type === 'standby') {
         setStatus('standby');
+        return;
+      }
+      if (m.type === 'look') {
+        setLook((l) => ({ camera: m.camera, n: (l?.n ?? 0) + 1 }));
         return;
       }
       if (m.type === 'map' && m.mapId !== mapId.current) {
@@ -151,6 +282,7 @@ export default function PlayersPage() {
       } else if (m.type === 'scene') {
         setScene(m.scene);
         setStatus('live');
+        setEverLive(true);
       } else if (m.type === 'camera') {
         setScene((sc) => (sc ? { ...sc, camera: m.camera } : sc));
       } else if (m.type === 'heartbeat') {
@@ -158,6 +290,12 @@ export default function PlayersPage() {
         setStatus((s) => (s === 'lost' ? 'waiting' : s));
       }
     });
+    if (guest) {
+      return () => {
+        off();
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+      };
+    }
     t.send({ type: 'hello', screen });
     const ping = setInterval(() => {
       t.send({ type: 'hello', screen });
@@ -174,7 +312,7 @@ export default function PlayersPage() {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [guest]);
 
   const fullscreen = () => {
     const el = document.documentElement;
@@ -182,15 +320,25 @@ export default function PlayersPage() {
     else el.requestFullscreen?.().catch(() => {});
   };
 
+  const linked = !remote || guestStatus === 'direct' || guestStatus === 'relay' || (guestStatus === 'reconnecting' && everLive);
+  const remoteNote = remote ? remoteScreen(guestStatus, guest!.code, everLive) : null;
   // The map shows only while the DM screen is there and ready; otherwise the loading screen.
-  const ready = status === 'live' && scene && image;
+  const ready = linked && !remoteNote && status === 'live' && scene && image;
+  const relay = remote && guestStatus === 'relay';
+  const showRelay = relay && (!isFullscreen || Date.now() - relaySince < 5000);
+  const dmSharing = !!scene?.camera;
 
   return (
     <div className="players-page">
       {perfOn && <PerfOverlay />}
-      {ready && <PlayersCanvas image={image} scene={scene} />}
+      {ready && (
+        <PlayersCanvas image={image} scene={scene} followDm={remote ? followDm : true}
+          onUnfollow={remote ? () => setFollowDm(false) : undefined} look={remote ? look : null} />
+      )}
       {!ready && (
-        status === 'unsupported' ? (
+        remoteNote ? (
+          <LoadingScreen status={remoteNote.status} hint={remoteNote.hint} busy={remoteNote.busy} />
+        ) : status === 'unsupported' ? (
           <LoadingScreen busy={false} status="This browser can't link two windows."
             hint="Try a current version of Chrome, Edge, Firefox or Safari." />
         ) : status === 'lost' ? (
@@ -198,20 +346,51 @@ export default function PlayersPage() {
             hint="This screen comes back by itself when the DM screen is open again in split-screen mode." />
         ) : status === 'standby' || (status === 'live' && (!scene || !image)) ? (
           <LoadingScreen status="The DM is preparing the battlefield…" />
+        ) : remote ? (
+          <LoadingScreen status="Connected — waiting for the DM…" />
         ) : (
           <LoadingScreen status="Waiting for the DM screen…"
             hint="Open Battlegrounds in split-screen mode in another window of this browser. This screen updates by itself." />
         )
       )}
-      {ready && status === 'live' && <span className="players-badge">Players view</span>}
+      {ready && status === 'live' && (
+        remote && guestStatus === 'reconnecting'
+          ? <span className="players-badge lost" role="status">Reconnecting…</span>
+          : <span className="players-badge">{remote ? guest!.name : 'Players view'}</span>
+      )}
       {ready && scene.initiative && scene.initiative.entries.length > 0 && <TurnStrip initiative={scene.initiative} />}
       {ready && <RollCards rolls={scene.rolls} />}
+      {showRelay && (
+        <button type="button" id="relay-chip" className={`relay-chip${relayOpen ? ' open' : ''}`} aria-expanded={relayOpen}
+          onClick={() => setRelayOpen((o) => !o)}
+          title="Your network blocks direct links to the DM's computer, so updates go through a relay server.">
+          <span className="relay-dot" aria-hidden="true" />
+          Connected via relay · may be slower
+          {relayOpen && (
+            <span className="relay-more">
+              Your network (often a work, school or mobile network) blocks direct links to the DM&rsquo;s computer, so
+              updates go through a relay server instead. Everything still works; moves may just show up a little later.
+            </span>
+          )}
+        </button>
+      )}
       {/* Controls hide in full screen so the TV only shows the map. */}
       {!isFullscreen && (
         <div className="players-controls">
-          <button type="button" onClick={() => (window.location.hash = 'combat')} title="Switch this window back to the DM screen">
-            Back to DM screen
-          </button>
+          {remote && ready && (
+            <button type="button" id="follow-dm" aria-pressed={followDm && dmSharing} className={followDm && dmSharing ? 'active' : ''}
+              disabled={!dmSharing} onClick={() => setFollowDm((f) => !f)}
+              title={dmSharing ? 'Show what the DM is looking at. Moving the map yourself stops following.' : 'The DM isn\u2019t sharing a view right now'}>
+              Follow DM
+            </button>
+          )}
+          {remote ? (
+            <button type="button" onClick={() => { guest!.close(); onLeave?.(); }} title="Leave the game">Leave</button>
+          ) : (
+            <button type="button" onClick={() => (window.location.hash = 'combat')} title="Switch this window back to the DM screen">
+              Back to DM screen
+            </button>
+          )}
           <button type="button" onClick={fullscreen} title="Full screen">Full screen</button>
         </div>
       )}

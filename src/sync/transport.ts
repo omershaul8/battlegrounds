@@ -17,8 +17,10 @@ export type SyncMessage =
   | { type: 'standby' }
   /** The DM screen is still there. */
   | { type: 'heartbeat' }
-  /** The DM screen closed or left split-screen mode. */
-  | { type: 'dm-closed' };
+  /** The DM screen closed or left split-screen mode. `ended`: the DM ended a remote game for good. */
+  | { type: 'dm-closed'; ended?: boolean }
+  /** Remote play: "everyone look here" — players' screens pan there once. */
+  | { type: 'look'; camera: Camera };
 
 /** How screens talk. Phase 1 uses a BroadcastChannel; remote play will add a network transport. */
 export interface Transport {

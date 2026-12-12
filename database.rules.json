@@ -1,0 +1,51 @@
+{
+  "rules": {
+    "rooms": {
+      "$code": {
+        ".read": "auth != null && data.child('owner').val() === auth.uid",
+        ".write": "auth != null && $code.matches(/^[A-HJKMNP-TV-Z2-9]{8}$/) && ((!data.exists() && newData.child('owner').val() === auth.uid) || data.child('owner').val() === auth.uid)",
+        "owner": {
+          ".read": "auth != null",
+          ".validate": "newData.isString()"
+        },
+        "open": { ".validate": "newData.isBoolean()" },
+        "createdAt": { ".validate": "newData.isNumber()" },
+        "signal": {
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && auth.uid === $uid && (root.child('rooms').child($code).child('owner').exists() || !newData.exists())",
+            "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "sid": { ".validate": "newData.isString() && newData.val().length <= 20" },
+            "at": { ".validate": "newData.isNumber()" },
+            "offer": { ".validate": "newData.isString() && newData.val().length <= 20000" },
+            "relay": { ".validate": "newData.isBoolean()" },
+            "answer": {
+              ".validate": "root.child('rooms').child($code).child('owner').val() === auth.uid && newData.hasChildren(['sid', 'sdp']) && newData.child('sdp').isString() && newData.child('sdp').val().length <= 20000"
+            },
+            "full": { ".validate": "root.child('rooms').child($code).child('owner').val() === auth.uid && newData.isBoolean()" },
+            "$other": { ".validate": false }
+          }
+        },
+        "relay": {
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && auth.uid === $uid && !newData.exists()",
+            "toDm": {
+              "$m": {
+                ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($code).child('owner').exists()",
+                ".validate": "newData.isString() && newData.val().length <= 1100000"
+              }
+            },
+            "toPlayer": {
+              "$m": {
+                ".write": "auth != null && auth.uid === $uid && !newData.exists()",
+                ".validate": "newData.isString() && newData.val().length <= 1100000"
+              }
+            }
+          }
+        },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}
