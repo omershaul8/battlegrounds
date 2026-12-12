@@ -1,13 +1,14 @@
 import type { GridConfig, View } from '../types';
 import { gridLines } from './gridMath';
 import { perfNote, perfOn, perfTime } from './perf';
+import { canvasRatio, ctxOptions } from './lite';
 
 /** Size the canvas backing store for the device pixel ratio and return a context in CSS pixels. */
 export function prepareCanvas(c: HTMLCanvasElement, w: number, h: number): CanvasRenderingContext2D {
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = canvasRatio();
   const pw = Math.max(1, Math.round(w * dpr));
   const ph = Math.max(1, Math.round(h * dpr));
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', ctxOptions())!;
   // Setting width/height rebuilds the canvas's drawing surface, which is slow every frame: do it only when the size
   // changed, and otherwise just clear the canvas and its drawing state (reset(), where the browser has it).
   const reset = (ctx as CanvasRenderingContext2D & { reset?: () => void }).reset;
@@ -80,7 +81,7 @@ async function buildLevels(set: TileSet, file?: Blob): Promise<void> {
       const c = document.createElement('canvas');
       c.width = w;
       c.height = h;
-      const g = c.getContext('2d');
+      const g = c.getContext('2d', ctxOptions());
       if (!g) return;
       g.imageSmoothingQuality = 'high';
       g.drawImage(src instanceof Blob ? (set.levels[0] as HTMLImageElement) : src, 0, 0, w, h);
@@ -113,7 +114,7 @@ function tileFor(set: TileSet, level: number, i: number, j: number): HTMLCanvasE
   const c = document.createElement('canvas');
   c.width = sw;
   c.height = sh;
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', ctxOptions());
   if (!g) return null;
   g.drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh);
   if (perfOn) perfTime(`make tile (level ${level})`, performance.now() - t0);

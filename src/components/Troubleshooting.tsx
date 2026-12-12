@@ -1,15 +1,14 @@
-import { useState } from 'react';
 import { perfOn, togglePerf } from '../lib/perf';
 import { liteOn, setLite } from '../lib/lite';
 
 /** The troubleshooting switches: reduce visual effects, and the performance readout. */
 export default function Troubleshooting({ idPrefix = '' }: { idPrefix?: string }) {
-  const [lite, setLiteState] = useState(liteOn);
   return (
     <>
       <label className="check">
-        <input type="checkbox" id={`${idPrefix}lite-toggle`} checked={lite} onChange={(e) => { setLite(e.target.checked); setLiteState(e.target.checked); }} />
-        Reduce visual effects (no blur or animations; try this if moving the map is slow)
+        <input type="checkbox" id={`${idPrefix}lite-toggle`} checked={liteOn()} onChange={(e) => setLite(e.target.checked)} />
+        Light mode for computers without graphics acceleration (no blur or animations, lighter map drawing; on
+        automatically when the browser draws without a graphics card; the page reloads)
       </label>
       <label className="check">
         <input type="checkbox" id={`${idPrefix}perf-toggle`} checked={perfOn} onChange={togglePerf} />

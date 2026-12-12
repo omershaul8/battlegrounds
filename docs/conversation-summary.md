@@ -108,7 +108,14 @@ the moving canvas (or graphics acceleration off). Added **Reduce visual effects*
 `lite`: no backdrop blur, shadows, animations, transitions; opaque glass; localStorage `battlegrounds:lite`; applied in
 `main.tsx`) via `Troubleshooting.tsx` (both checkboxes; ids `lite-toggle`/`perf-toggle`, `setup-` prefix on Map & grid).
 Readout adds "map moves (while dragging)/s", "visual effects: full/reduced" and "graphics: <WebGL renderer>" flagging
-software rendering (SwiftShader / Basic Render Driver / llvmpipe). Headless Chromium can't reproduce compositor cost. Align a 5 ft grid: square size, offset, drag grid, two-point
+software rendering (SwiftShader / Basic Render Driver / llvmpipe). Headless Chromium can't reproduce compositor cost.
+v1.71: the user's machine (Edge, no graphics card, acceleration setting already on) reports SwiftShader = software
+rendering; 24 fps even idle. "Reduce visual effects" became **Light mode** (`src/lib/lite.ts`): automatic when
+`softwareRendering()` (`src/lib/gpu.ts`, also `rendererName`, `browserName` incl. Edge) unless the DM chose
+(localStorage `battlegrounds:lite` = '1' / 'off'); CSS `lite` class + map canvases at 1 canvas px per CSS px
+(`canvasRatio()`) + `getContext('2d', {willReadFrequently: true})` (`ctxOptions()`, CPU canvas instead of SwiftShader
+GL) for map canvas, tiles and copies; toggling reloads. Readout: "light mode: on (automatic …)/(your choice)". Note:
+the readout's own rAF loop keeps frames running, so its idle fps shows the browser's max on that machine. Align a 5 ft grid: square size, offset, drag grid, two-point
 calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image pixels; tokens etc. in grid cells.
 
 ### Combat (page 2)
