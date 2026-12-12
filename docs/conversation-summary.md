@@ -322,12 +322,14 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-10)
-- Everything up to v1.67 is pushed and deployed: v1.50 (campaigns, locally), v1.51 (Google sign-in + Drive, task #43
+- Everything up to v1.70 is pushed and deployed: v1.50 (campaigns, locally), v1.51 (Google sign-in + Drive, task #43
   step 2), v1.52 (client ID), v1.54 (map upload errors shown, IndexedDB bytes fallback, safer Drive refresh), v1.56
   (mip copies, pinch over the map), v1.57 (Drive saves on a fixed 10 s beat), v1.59 (redo of the lag fix: tiled maps,
   light pans, camera-only messages; pinch never zooms the page), v1.61 (performance readout `?perf` / Ctrl+Alt+P, map
   copies made in the background), v1.63 (error screen instead of a white page), v1.64 (Ctrl+Alt+P fix), v1.66 (readout
-  checkbox), v1.67 (this summary). Lag (#46) and pinch (#47) still "In progress": waiting for the user's readout screenshot from the website.
+  checkbox), v1.68 (new-version bar: the user's browser had kept an old copy), v1.69 (Reduce visual effects + graphics
+  renderer in the readout), v1.70 (this summary). Lag (#46) and pinch (#47) still "In progress": waiting for the user's
+  two readout screenshots (effects on / off) from the website.
 - The OAuth client ID is in `src/config.ts` (v1.52; project in Testing mode, test users = allow-list for #39). Real
   Google sign-in is verified only by the user on the website (Google is unreachable from the sandbox and sign-in can't
   work in the artifact); fix what the user reports.
