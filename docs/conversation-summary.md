@@ -379,7 +379,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-13)
-- Pushed through v1.91: v1.75 remote players step 1, v1.76 Firebase config + unreachable-server message, v1.77 Firebase
+- Pushed through v1.93: v1.75 remote players step 1, v1.76 Firebase config + unreachable-server message, v1.77 Firebase
   Hosting (battlegrounds-vtt.web.app), v1.79 explicit canvas clear in `prepareCanvas` (iPhone Safari kept old frames,
   sheet #52 Done — confirmed by the user), v1.81 players-screen **Fit** button (`#players-fit`, `fitN` prop → `fitView`
   with 0 padding, turns off Follow DM; remote always, split TV when the DM isn't sharing; controls wrap; Full screen
@@ -398,7 +398,9 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   everyone" button/switch → `{type:'roll', roll}` → DM `sharedRolls` with `by` (player name; tokenId only if their
   own) → all players + DM `RollCards`; player history key `battlegrounds:dice-history:player`) and **Roll initiative**
   (`you.initiative {bonus}` while their entry is empty; `rollInitiative`/`playerInitiative` in initiative.ts; never
-  overwrites a value). Turn strip moved below the remote player's buttons (`.with-controls`). v1.91 this summary.
+  overwrites a value). Turn strip moved below the remote player's buttons (`.with-controls`). v1.91 summary, v1.92
+  Roll initiative button centred with auto margins (the global `button:active` translateY replaced its translateX(-50%)
+  and it jumped sideways; sheet #59) — don't centre buttons with transform. v1.93 this summary.
   Step 2 and the trio still to be checked by the user on real phones (touch drag, long-press on iPhone).
 - The site is live on Firebase Hosting at the new address (sheet #51 Done). Deploy account
   `github-deploy@battlegrounds-517410.iam.gserviceaccount.com` needs Firebase Hosting Admin + **Firebase Viewer** + Cloud
