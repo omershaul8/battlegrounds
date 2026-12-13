@@ -5,7 +5,12 @@
 export const GOOGLE_CLIENT_ID = '107231088083-4nfi36d9labsmld98bhh2p1fk7h7tq1h.apps.googleusercontent.com';
 
 /** Sites the client ID allows sign-in from (its "Authorised JavaScript origins" in Google Cloud). */
-export const GOOGLE_ORIGINS = ['https://omershaul8.github.io', 'http://localhost:5173'];
+export const GOOGLE_ORIGINS = [
+  'https://battlegrounds-vtt.web.app',
+  'https://battlegrounds-vtt.firebaseapp.com',
+  'https://omershaul8.github.io',
+  'http://localhost:5173',
+];
 
 /**
  * Firebase, used only for remote play: players' browsers meet the DM's there, then connect directly

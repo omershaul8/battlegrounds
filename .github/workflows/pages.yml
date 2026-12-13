@@ -29,6 +29,10 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: dist
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -38,3 +42,24 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+  # The same build on Firebase Hosting: https://battlegrounds-vtt.web.app (skipped until the deploy key is added as
+  # the repository secret FIREBASE_SERVICE_ACCOUNT; see docs/firebase-setup.md).
+  firebase:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: dist
+      - if: env.HAS_KEY == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: battlegrounds-517410
+          channelId: live
+      - if: env.HAS_KEY != 'true'
+        run: echo "::warning::Firebase deploy skipped - add the FIREBASE_SERVICE_ACCOUNT secret (docs/firebase-setup.md)."

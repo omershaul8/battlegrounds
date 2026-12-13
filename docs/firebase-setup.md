@@ -67,6 +67,31 @@ Use the **Realtime Database**, not *Firestore*; they're two different products.
 They go into `src/config.ts` (`FIREBASE`). Until then, choosing **Remote players** shows "Remote play isn't set up on
 this site yet", and the other modes work as before.
 
+## 5. The website on Firebase Hosting (https://battlegrounds-vtt.web.app)
+
+The site is also published on Firebase Hosting, at an address without the GitHub username. Use plain **Hosting**,
+not *App Hosting* (that one needs the paid plan).
+
+1. Left menu: **Hosting & Serverless › Hosting** (older layouts: **Build › Hosting**) › **Get started**. The wizard
+   shows command-line steps (install the Firebase CLI, `firebase init`, `firebase deploy`); skip them with **Next**:
+   GitHub does those.
+2. On the Hosting page: **Add another site** › name `battlegrounds-vtt` (done).
+3. The deploy key, so GitHub can publish (best on a computer):
+   1. <https://console.cloud.google.com/iam-admin/serviceaccounts>, project **battlegrounds-517410**.
+   2. **+ Create service account** › name `github-deploy` › **Create and continue** › roles **Firebase Hosting Admin**,
+      **Cloud Run Viewer** and **API Keys Viewer** › **Done**.
+   3. Open the new account › **Keys** › **Add key › Create new key › JSON** › **Create** (a `.json` file downloads).
+   4. GitHub › the repository › **Settings › Secrets and variables › Actions › New repository secret**: name
+      `FIREBASE_SERVICE_ACCOUNT`, value = the whole `.json` file › **Add secret**. Then delete the downloaded file.
+      Never paste it anywhere else: it's a password.
+4. Allow sign-in from the new address:
+   - Firebase: **Security › Authentication › Settings › Authorized domains › Add domain** › `battlegrounds-vtt.web.app`.
+   - Google Cloud (Google sign-in): <https://console.cloud.google.com/apis/credentials>, project of the OAuth client ›
+     the **Web client** › **Authorised JavaScript origins › + Add URI** › `https://battlegrounds-vtt.web.app` › **Save**.
+
+Every push to `main` then deploys to both GitHub Pages and Firebase Hosting (the "firebase" job of the
+"Deploy to GitHub Pages" workflow; it is skipped with a warning while the secret is missing).
+
 ## Later, before opening the site to the public
 
 - **App Check** (free): **Build › App Check**, register the web app with **reCAPTCHA v3**, then enforce it for the
