@@ -3,6 +3,7 @@ import type { Camera, Point, View } from '../types';
 import type { PlayerScene } from '../lib/playerView';
 import { cellsInTemplate } from '../lib/templates';
 import { drawScene, viewForCamera } from '../lib/renderScene';
+import { fitView } from '../lib/gridMath';
 import { useViewport } from '../hooks/useViewport';
 import { useMapReady } from '../hooks/useMapReady';
 import { createLocalChannel } from '../sync/localChannel';
@@ -29,9 +30,11 @@ interface CanvasProps {
   onUnfollow?: () => void;
   /** Remote: "everyone look here" from the DM (n changes each time). */
   look?: { camera: Camera; n: number } | null;
+  /** "Fit": the whole map as large as the screen allows (n changes each time it's pressed). */
+  fitN?: number;
 }
 
-function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look }: CanvasProps) {
+function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN = 0 }: CanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const local = useViewport(canvasRef, image);
   const mapReady = useMapReady();
@@ -79,6 +82,14 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look }: Canv
     onUnfollow?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [look?.n]);
+
+  // "Fit": the whole map, edge to edge (no margin), centred.
+  useEffect(() => {
+    if (!fitN || w === 0) return;
+    local.setView(fitView(image.naturalWidth, image.naturalHeight, w, h, 0));
+    onUnfollow?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitN]);
 
   /** A remote player taking the map: keep the current picture and stop following. Returns whether they may move it. */
   const takeOver = (): boolean => {
@@ -212,6 +223,7 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
   const [everLive, setEverLive] = useState(false);
   const [followDm, setFollowDm] = useState(true);
   const [look, setLook] = useState<{ camera: Camera; n: number } | null>(null);
+  const [fitN, setFitN] = useState(0);
   const [relaySince, setRelaySince] = useState(0);
   const [relayOpen, setRelayOpen] = useState(false);
   const [, setNow] = useState(0);
@@ -314,6 +326,7 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guest]);
 
+  const canFullscreen = typeof document.documentElement.requestFullscreen === 'function';
   const fullscreen = () => {
     const el = document.documentElement;
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
@@ -333,7 +346,7 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
       {perfOn && <PerfOverlay />}
       {ready && (
         <PlayersCanvas image={image} scene={scene} followDm={remote ? followDm : true}
-          onUnfollow={remote ? () => setFollowDm(false) : undefined} look={remote ? look : null} />
+          onUnfollow={remote ? () => setFollowDm(false) : undefined} look={remote ? look : null} fitN={fitN} />
       )}
       {!ready && (
         remoteNote ? (
@@ -384,6 +397,11 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
               Follow DM
             </button>
           )}
+          {ready && (remote || !dmSharing) && (
+            <button type="button" id="players-fit" onClick={() => setFitN((n) => n + 1)} title="Show the whole map, as large as the screen allows">
+              Fit
+            </button>
+          )}
           {remote ? (
             <button type="button" onClick={() => { guest!.close(); onLeave?.(); }} title="Leave the game">Leave</button>
           ) : (
@@ -391,7 +409,8 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
               Back to DM screen
             </button>
           )}
-          <button type="button" onClick={fullscreen} title="Full screen">Full screen</button>
+          {/* iPhones have no full-screen mode for web pages. */}
+          {canFullscreen && <button type="button" onClick={fullscreen} title="Full screen">Full screen</button>}
         </div>
       )}
     </div>
