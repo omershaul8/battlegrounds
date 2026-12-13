@@ -369,9 +369,14 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-13)
-- Pushed through v1.78: v1.75 remote players step 1, v1.76 Firebase config + unreachable-server message, v1.77 Firebase
-  Hosting (battlegrounds-vtt.web.app), v1.78 this summary. Real Firebase (database, rules, relay, hosting deploy) is
-  verified only by the user (the sandbox can't reach Firebase). Next: confirm the new site + remote play on two devices,
+- Pushed through v1.80: v1.75 remote players step 1, v1.76 Firebase config + unreachable-server message, v1.77 Firebase
+  Hosting (battlegrounds-vtt.web.app), v1.78 summary, v1.79 explicit canvas clear in `prepareCanvas` (iPhone Safari
+  kept old frames: smeared map copies on the player's phone, sheet #52), v1.80 this summary.
+- Firebase Hosting deploy works since the `github-deploy@battlegrounds-517410.iam.gserviceaccount.com` account got
+  Firebase Hosting Admin + **Firebase Viewer** + Cloud Run Viewer + API Keys Viewer (the user ran a gcloud script in
+  Cloud Shell; the sandbox can't touch the user's Google Cloud). First real remote join from the user's iPhone worked
+  (via relay). The sandbox can't open web.app/Firebase hosts; deploy success is read from the Actions job log.
+- Next: the user checks v1.79 on the phone (no smearing), adds the new address to the OAuth client's JavaScript origins,
   then remote step 2 (players move their own tokens), turn off Pages.
 - Lag (#46) / pinch (#47): the user's work computer opens unknown sites (github.io) through the company's remote
   browser isolation (SwiftShader, ~24 fps, shows as "Chrome" in Edge) — not an app bug; on a personal device it should
