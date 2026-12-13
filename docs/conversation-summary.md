@@ -379,7 +379,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-13)
-- Pushed through v1.89: v1.75 remote players step 1, v1.76 Firebase config + unreachable-server message, v1.77 Firebase
+- Pushed through v1.91: v1.75 remote players step 1, v1.76 Firebase config + unreachable-server message, v1.77 Firebase
   Hosting (battlegrounds-vtt.web.app), v1.79 explicit canvas clear in `prepareCanvas` (iPhone Safari kept old frames,
   sheet #52 Done — confirmed by the user), v1.81 players-screen **Fit** button (`#players-fit`, `fitN` prop → `fitView`
   with 0 padding, turns off Follow DM; remote always, split TV when the DM isn't sharing; controls wrap; Full screen
@@ -387,8 +387,19 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   your DM" instead of an example code (sheet #54), v1.84 plan revision, v1.85 remote step 2 (players move their own
   token), v1.86 summary, v1.87/v1.88 browser tab title from the mode (App.tsx effect: "Battlegrounds – DM" in split
   screen / remote players, "Battlegrounds" on one screen; players "Battlegrounds – Players", join page "Battlegrounds –
-  Join a game"; sheet #55), v1.89 this summary. Step 2 still to be checked by the user on real devices (touch drag on
-  iPhone).
+  Join a game"; sheet #55), v1.89 summary, **v1.90** (sheet #56–#58): fixed room code per campaign
+  (`Campaign.roomCode`; `useRemoteRoom(enabled, code, onCode)`, `RoomHost(..., fixed=true)` throws RoomError 'taken'
+  "already open in another window"; **New code** `#room-new-code` + confirm ends the old room via `close(true)`;
+  a closing host removes the room only if `createdAt` still equals its own `claimedAt`; fake `roomDb()` now one client
+  per tab), **pings** (`src/components/PingLayer.tsx`: `holdToPing` 550 ms / 8 px, `PingLayer` DOM pulses with name,
+  3 s; DM: Move tool only, gold, `onPing` on CombatCanvas only when split/remote; players: token colour, own id kept
+  so no duplicate; message `{type:'ping', id, x, y, by?, color?}` relayed by the DM to all; `usePlayersBroadcast`
+  returns `send`), **player dice** (players page `#dice-button` → `DiceTray player split`: private by default, "Show
+  everyone" button/switch → `{type:'roll', roll}` → DM `sharedRolls` with `by` (player name; tokenId only if their
+  own) → all players + DM `RollCards`; player history key `battlegrounds:dice-history:player`) and **Roll initiative**
+  (`you.initiative {bonus}` while their entry is empty; `rollInitiative`/`playerInitiative` in initiative.ts; never
+  overwrites a value). Turn strip moved below the remote player's buttons (`.with-controls`). v1.91 this summary.
+  Step 2 and the trio still to be checked by the user on real phones (touch drag, long-press on iPhone).
 - The site is live on Firebase Hosting at the new address (sheet #51 Done). Deploy account
   `github-deploy@battlegrounds-517410.iam.gserviceaccount.com` needs Firebase Hosting Admin + **Firebase Viewer** + Cloud
   Run Viewer + API Keys Viewer (the user ran a gcloud script in Cloud Shell; the sandbox can't touch the user's Google
