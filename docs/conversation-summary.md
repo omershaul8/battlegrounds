@@ -369,15 +369,19 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-13)
-- Pushed through v1.80: v1.75 remote players step 1, v1.76 Firebase config + unreachable-server message, v1.77 Firebase
-  Hosting (battlegrounds-vtt.web.app), v1.78 summary, v1.79 explicit canvas clear in `prepareCanvas` (iPhone Safari
-  kept old frames: smeared map copies on the player's phone, sheet #52), v1.80 this summary.
-- Firebase Hosting deploy works since the `github-deploy@battlegrounds-517410.iam.gserviceaccount.com` account got
-  Firebase Hosting Admin + **Firebase Viewer** + Cloud Run Viewer + API Keys Viewer (the user ran a gcloud script in
-  Cloud Shell; the sandbox can't touch the user's Google Cloud). First real remote join from the user's iPhone worked
-  (via relay). The sandbox can't open web.app/Firebase hosts; deploy success is read from the Actions job log.
-- Next: the user checks v1.79 on the phone (no smearing), adds the new address to the OAuth client's JavaScript origins,
-  then remote step 2 (players move their own tokens), turn off Pages.
+- Pushed through v1.83: v1.75 remote players step 1, v1.76 Firebase config + unreachable-server message, v1.77 Firebase
+  Hosting (battlegrounds-vtt.web.app), v1.79 explicit canvas clear in `prepareCanvas` (iPhone Safari kept old frames,
+  sheet #52 Done — confirmed by the user), v1.81 players-screen **Fit** button (`#players-fit`, `fitN` prop → `fitView`
+  with 0 padding, turns off Follow DM; remote always, split TV when the DM isn't sharing; controls wrap; Full screen
+  hidden where `requestFullscreen` is missing, i.e. iPhone; sheet #53), v1.82 join page code placeholder "Code from
+  your DM" instead of an example code (sheet #54), v1.83 this summary.
+- The site is live on Firebase Hosting at the new address (sheet #51 Done). Deploy account
+  `github-deploy@battlegrounds-517410.iam.gserviceaccount.com` needs Firebase Hosting Admin + **Firebase Viewer** + Cloud
+  Run Viewer + API Keys Viewer (the user ran a gcloud script in Cloud Shell; the sandbox can't touch the user's Google
+  Cloud, Chrome or consoles). First real remote join from the user's iPhone worked (via relay). The sandbox can't open
+  web.app/Firebase hosts; deploy success is read from the Actions job log.
+- Next: Google sign-in on the new address needs `https://battlegrounds-vtt.web.app` in the OAuth client's Authorised
+  JavaScript origins (user does it by hand; no API); then remote step 2 (players move their own tokens), turn off Pages.
 - Lag (#46) / pinch (#47): the user's work computer opens unknown sites (github.io) through the company's remote
   browser isolation (SwiftShader, ~24 fps, shows as "Chrome" in Edge) — not an app bug; on a personal device it should
   be fine. Still "In progress" until tested there.
