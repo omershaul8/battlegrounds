@@ -89,6 +89,10 @@ export default function App() {
   const [active, setActive] = useState<Active>(loadActive);
   const [welcomed, setWelcomed] = useState(loadWelcomed);
   const [mode, setMode] = useState<Mode | null>(loadMode);
+  // The browser tab: "– DM" when someone else watches (split screen, remote players); just the name on one screen.
+  useEffect(() => {
+    document.title = mode === 'split' || mode === 'remote' ? 'Battlegrounds – DM' : 'Battlegrounds';
+  }, [mode]);
   const [status, setStatus] = useState('');
   const [driveNote, setDriveNote] = useState('');
   /** Name of a scenario being downloaded from Drive before it opens. */

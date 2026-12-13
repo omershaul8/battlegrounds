@@ -16,8 +16,6 @@ const appFor = () => {
   return h === 'players' ? 'players' : h === 'join' || h.startsWith('join/') ? 'join' : 'dm';
 };
 const app = appFor();
-// The browser tab says which screen it is (the players and join pages set their own).
-if (app === 'dm') document.title = 'Battlegrounds – DM';
 window.addEventListener('hashchange', () => {
   // Give a pending autosave a moment to finish before swapping apps.
   if (appFor() !== app) setTimeout(() => window.location.reload(), 150);
