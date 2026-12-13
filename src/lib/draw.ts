@@ -16,6 +16,12 @@ export function prepareCanvas(c: HTMLCanvasElement, w: number, h: number): Canva
     c.width = pw;
     c.height = ph;
   } else reset.call(ctx);
+  // Clear explicitly as well: Safari on iPhone left the previous frames on the canvas (smeared copies of the map on a
+  // player's phone), so neither reset() nor resizing can be trusted to clear there.
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.clearRect(0, 0, pw, ph);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   return ctx;
 }
