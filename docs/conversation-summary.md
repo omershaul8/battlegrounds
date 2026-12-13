@@ -86,11 +86,18 @@ artifact = no bar. When the user reports something "not fixed", first ask which 
 
 ### Remote players (v1.75–v1.77)
 - Choices: players join with a room code / link (`#join/CODE`, no accounts), step 1 = watch, step 2 = move own tokens
-  (not built yet; revised 2026-12-13: moves are instant, the DM never approves; the DM's app applies the DM-drag rules
-  automatically (`moveToken`/`stepRule`/`creatureRuleFor`/diagonal limit/`trimToEndable`), a blocked step stops the token;
-  DM assigns a token per player, remembered by name; in combat a player moves only on their own turn, free outside
-  combat, but always sees their own movement range (off-turn: full speed for the next turn, fainter); DM switch
-  "Players can move their tokens"), own camera + Follow DM. **The DM's browser hosts**: players link directly (WebRTC data channel,
+  (**v1.85**: moves are instant, the DM never approves; `src/lib/playerMoves.ts`: `dragTokenTo` = the DM-drag rules
+  (CombatCanvas now uses it too), `assignToken`/`assignedToken` (`PlayersSettings.assign` name→token id, by
+  `playerKey` = trimmed lower case; one player per token), `moveBlockReason` (not yours / paused
+  `PlayersSettings.playersMove === false` / hidden / in combat not your turn → "Wait for your turn."), `nextTurnReach`
+  (full speed from where it stands, trail ignored, `faint`); `ownPlayerReach` in playerView trims it for players.
+  Messages: DM→one player `{type:'you', tokenId, canMove, note?, reach?}` via `RoomHost.sendTo` (CombatPage
+  `youFor` memo, resent when changed or after a reconnect); player→DM `{type:'move', tokenId, x, y, start?}`
+  (`RoomHost.onPlayerMessage(fn(m, from))`; start = `store.checkpoint()`; Outbox keeps the start, coalesces later
+  squares, paced on the relay). Renderer: `SceneData.ownReach` drawn fainter (`MovementReach.faint`). Players page:
+  drag own token (optimistic `dragPos` until the next scene / 1.5 s), doesn't break Follow DM; `.players-note` toast;
+  badge "name · token". DM strip: token select per player (`.room-token`), `#players-move` switch. Tests
+  `playerMoves.test.ts`, room test for sendTo/onPlayerMessage; e2e scratchpad `e2e-moves.cjs`), own camera + Follow DM. **The DM's browser hosts**: players link directly (WebRTC data channel,
   `src/sync/rtc.ts`, full ICE gathering, Google STUN); **Firebase Realtime Database** (free Spark plan, no card) is only
   the meeting point + a relay for networks that block direct links (`relay/<uid>/toPlayer|toDm`, scene/camera
   throttled to 5/s). Players go offline from Firebase after a direct link (`goOffline`), so connections stay ~1 per DM.
@@ -372,19 +379,20 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
 ## Current state (2026-12-13)
-- Pushed through v1.83: v1.75 remote players step 1, v1.76 Firebase config + unreachable-server message, v1.77 Firebase
+- Pushed through v1.86: v1.75 remote players step 1, v1.76 Firebase config + unreachable-server message, v1.77 Firebase
   Hosting (battlegrounds-vtt.web.app), v1.79 explicit canvas clear in `prepareCanvas` (iPhone Safari kept old frames,
   sheet #52 Done — confirmed by the user), v1.81 players-screen **Fit** button (`#players-fit`, `fitN` prop → `fitView`
   with 0 padding, turns off Follow DM; remote always, split TV when the DM isn't sharing; controls wrap; Full screen
   hidden where `requestFullscreen` is missing, i.e. iPhone; sheet #53), v1.82 join page code placeholder "Code from
-  your DM" instead of an example code (sheet #54), v1.83 this summary.
+  your DM" instead of an example code (sheet #54), v1.84 plan revision, v1.85 remote step 2 (players move their own
+  token), v1.86 this summary. Step 2 still to be checked by the user on real devices (touch drag on iPhone).
 - The site is live on Firebase Hosting at the new address (sheet #51 Done). Deploy account
   `github-deploy@battlegrounds-517410.iam.gserviceaccount.com` needs Firebase Hosting Admin + **Firebase Viewer** + Cloud
   Run Viewer + API Keys Viewer (the user ran a gcloud script in Cloud Shell; the sandbox can't touch the user's Google
   Cloud, Chrome or consoles). First real remote join from the user's iPhone worked (via relay). The sandbox can't open
   web.app/Firebase hosts; deploy success is read from the Actions job log.
 - Next: Google sign-in on the new address needs `https://battlegrounds-vtt.web.app` in the OAuth client's Authorised
-  JavaScript origins (user does it by hand; no API); then remote step 2 (players move their own tokens), turn off Pages.
+  JavaScript origins (user does it by hand; no API); the user checks step 2 on phones; turn off Pages.
 - Lag (#46) / pinch (#47): the user's work computer opens unknown sites (github.io) through the company's remote
   browser isolation (SwiftShader, ~24 fps, shows as "Chrome" in Edge) — not an app bug; on a personal device it should
   be fine. Still "In progress" until tested there.
