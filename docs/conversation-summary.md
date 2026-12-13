@@ -86,8 +86,11 @@ artifact = no bar. When the user reports something "not fixed", first ask which 
 
 ### Remote players (v1.75–v1.77)
 - Choices: players join with a room code / link (`#join/CODE`, no accounts), step 1 = watch, step 2 = move own tokens
-  (not built yet: DM assigns a token per player, DM validates with `moveToken`/`stepRule`/`creatureRuleFor`/
-  `trimToEndable`), own camera + Follow DM. **The DM's browser hosts**: players link directly (WebRTC data channel,
+  (not built yet; revised 2026-12-13: moves are instant, the DM never approves; the DM's app applies the DM-drag rules
+  automatically (`moveToken`/`stepRule`/`creatureRuleFor`/diagonal limit/`trimToEndable`), a blocked step stops the token;
+  DM assigns a token per player, remembered by name; in combat a player moves only on their own turn, free outside
+  combat, but always sees their own movement range (off-turn: full speed for the next turn, fainter); DM switch
+  "Players can move their tokens"), own camera + Follow DM. **The DM's browser hosts**: players link directly (WebRTC data channel,
   `src/sync/rtc.ts`, full ICE gathering, Google STUN); **Firebase Realtime Database** (free Spark plan, no card) is only
   the meeting point + a relay for networks that block direct links (`relay/<uid>/toPlayer|toDm`, scene/camera
   throttled to 5/s). Players go offline from Firebase after a direct link (`goOffline`), so connections stay ~1 per DM.
