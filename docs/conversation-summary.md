@@ -82,7 +82,41 @@ artifact = no bar. When the user reports something "not fixed", first ask which 
 ### Modes (chosen on the campaign page, changeable from the top-bar pill; stored in localStorage `battlegrounds:mode`)
 - **One screen**: everything visible, no player-visibility controls.
 - **Split screen**: DM screen + a players window (`#players`, e.g. on a TV) synced with BroadcastChannel.
-- **Remote players**: shown as "Coming next" (not built).
+- **Remote players** (v1.75, task #2 step 1): see "Remote players" below.
+
+### Remote players (v1.75–v1.77)
+- Choices: players join with a room code / link (`#join/CODE`, no accounts), step 1 = watch, step 2 = move own tokens
+  (not built yet: DM assigns a token per player, DM validates with `moveToken`/`stepRule`/`creatureRuleFor`/
+  `trimToEndable`), own camera + Follow DM. **The DM's browser hosts**: players link directly (WebRTC data channel,
+  `src/sync/rtc.ts`, full ICE gathering, Google STUN); **Firebase Realtime Database** (free Spark plan, no card) is only
+  the meeting point + a relay for networks that block direct links (`relay/<uid>/toPlayer|toDm`, scene/camera
+  throttled to 5/s). Players go offline from Firebase after a direct link (`goOffline`), so connections stay ~1 per DM.
+- Code: `src/sync/room.ts` (`RoomHost` = Transport for `usePlayersBroadcast` (new `remote` param), replays standby/map/
+  scene to each new peer, `onPlayers`, MAX_PLAYERS 12, `close(ended)`; room removed by `onDisconnect`, re-claimed and
+  listener re-attached on reconnect; `RoomGuest` statuses joining/waiting-dm/direct/relay/reconnecting/ended/full/error,
+  8 s direct wait then relay, heartbeats on direct, reconnect), `Outbox` (order, coalesces scene/camera, backpressure),
+  `wire.ts` (text frames, map in 48 KB base64 chunks, `Decoder`), `roomCode.ts` (8 chars, no look-alikes, `WXYZ-K7QM`,
+  `joinLink`), `signalDb.ts` (`SignalDb` interface, `firebaseDb()` anonymous auth with session persistence = one id per
+  tab), `fakeDb.ts` (in-memory + `crossTabServer` over BroadcastChannel), `connect.ts` (dev-only `?fakeRoom`,
+  `?forceRelay`), `mapPrep.ts` (WebP at the same size if >1 MB and 20% smaller — same size so the grid stays aligned).
+  `useRemoteRoom` (code kept in sessionStorage `battlegrounds:roomCode` so a DM reload keeps it; 20 s "can't reach the
+  game server"), DM strip `RemoteRoom` in `PlayersPanel.tsx` (code, Copy link, players with direct/via relay, Everyone
+  look here = `look` message, End game with confirm, Start a new game). `JoinPage.tsx` (`#join`, name in localStorage
+  `battlegrounds:playerName`), `PlayersPage` takes `guest` (statuses → loading screens, Follow DM toggle, pan/pinch
+  breaks follow, relay chip `#relay-chip` with explanation, hidden in full screen after 5 s, Leave). `CombatPage`:
+  `split` now means split OR remote (fog tool, hidden marks…). Tests `src/sync/room.test.ts`; e2e scratchpad
+  `e2e-remote.cjs` (real WebRTC between tabs with `?fakeRoom`).
+- Firebase project `battlegrounds-517410` (same Google Cloud project as the OAuth client, number 107231088083), database
+  europe-west1, config in `src/config.ts` `FIREBASE`. Rules in `database.rules.json` (user pastes them in the console).
+  Guide `docs/firebase-setup.md` (menus: Security › Authentication, Databases & Storage › Realtime Database; the
+  user did the setup on a phone).
+- **Hosting (v1.77)**: Firebase Hosting site `battlegrounds-vtt` → https://battlegrounds-vtt.web.app (`firebase.json`,
+  `.firebaserc`); the Pages workflow has a `firebase` job (FirebaseExtended/action-hosting-deploy, secret
+  `FIREBASE_SERVICE_ACCOUNT` from a `github-deploy` service account with Firebase Hosting Admin, Cloud Run Viewer, API
+  Keys Viewer; skipped with a warning without the secret). Pages keeps running until the user confirms the new site;
+  then turn Pages off, maybe make the repo private. New address added to `GOOGLE_ORIGINS`; the user adds it to Firebase
+  authorized domains and the OAuth client's JavaScript origins. Browser-only campaigns don't carry over to a new
+  address (Drive ones do). The user doesn't want "omershaul8" in the site address.
 
 ### Map & grid (page 1)
 Upload PNG/JPG/WebP (or open a scenario JSON). Map drawing (v1.59, after v1.56's mip copies didn't fix the
@@ -334,17 +368,14 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Icons from game-icons.net (CC BY 3.0): keep the credit (sidebar + README).
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
-## Current state (2026-12-10)
-- Everything up to v1.74 is pushed and deployed: v1.50 (campaigns, locally), v1.51 (Google sign-in + Drive, task #43
-  step 2), v1.52 (client ID), v1.54 (map upload errors shown, IndexedDB bytes fallback, safer Drive refresh), v1.56
-  (mip copies, pinch over the map), v1.57 (Drive saves on a fixed 10 s beat), v1.59 (redo of the lag fix: tiled maps,
-  light pans, camera-only messages; pinch never zooms the page), v1.61 (performance readout `?perf` / Ctrl+Alt+P, map
-  copies made in the background), v1.63 (error screen instead of a white page), v1.64 (Ctrl+Alt+P fix), v1.66 (readout
-  checkbox), v1.68 (new-version bar: the user's browser had kept an old copy), v1.69 (Reduce visual effects + graphics
-  renderer in the readout), v1.71 (automatic Light mode), v1.73 (diagnostic pages `gputest.html` and
-  `battlegrounds-artifact.html` on Pages), v1.74 (this summary). Lag (#46) and pinch (#47) still "In progress": the
-  same Edge window runs the Claude preview at 60 fps (Intel D3D11) but github.io at 24 fps (SwiftShader); waiting for
-  the user's results from the two diagnostic pages.
+## Current state (2026-12-13)
+- Pushed through v1.78: v1.75 remote players step 1, v1.76 Firebase config + unreachable-server message, v1.77 Firebase
+  Hosting (battlegrounds-vtt.web.app), v1.78 this summary. Real Firebase (database, rules, relay, hosting deploy) is
+  verified only by the user (the sandbox can't reach Firebase). Next: confirm the new site + remote play on two devices,
+  then remote step 2 (players move their own tokens), turn off Pages.
+- Lag (#46) / pinch (#47): the user's work computer opens unknown sites (github.io) through the company's remote
+  browser isolation (SwiftShader, ~24 fps, shows as "Chrome" in Edge) — not an app bug; on a personal device it should
+  be fine. Still "In progress" until tested there.
 - The OAuth client ID is in `src/config.ts` (v1.52; project in Testing mode, test users = allow-list for #39). Real
   Google sign-in is verified only by the user on the website (Google is unreachable from the sandbox and sign-in can't
   work in the artifact); fix what the user reports.
