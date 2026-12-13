@@ -51,7 +51,12 @@ export function useRemoteRoom(enabled: boolean) {
       .then(async (db) => {
         if (cancelled) return;
         h = new RoomHost(db, roomRtc(), savedCode(), prepareMapForPlayers);
-        const code = await h.open();
+        // The database waits quietly while it can't connect; don't leave the DM looking at "Opening…" forever.
+        const code = await Promise.race([
+          h.open(),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new RoomError(
+            'Can\u2019t reach the game server. Check the internet connection (a work or school network may block it).', 'unreachable')), 20000)),
+        ]);
         if (cancelled) return h.close();
         saveCode(code);
         off = h.onPlayers(setPlayers);
@@ -59,6 +64,7 @@ export function useRemoteRoom(enabled: boolean) {
         setState({ status: 'open', code });
       })
       .catch((e) => {
+        h?.close();
         if (cancelled) return;
         const message = e instanceof RoomError ? e.message : `Couldn’t open a game room: ${String((e as Error)?.message ?? e)}`;
         setState({ status: 'error', message });

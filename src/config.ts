@@ -12,9 +12,9 @@ export const GOOGLE_ORIGINS = ['https://omershaul8.github.io', 'http://localhost
  * (see docs/firebase-setup.md). These values are public too. Empty apiKey = remote play isn't set up.
  */
 export const FIREBASE = {
-  apiKey: '',
-  authDomain: '',
-  databaseURL: '',
-  projectId: '',
-  appId: '',
+  apiKey: 'AIzaSyD0uzEhRz_6dwxJco4PmvWeJvpoO917ED4',
+  authDomain: 'battlegrounds-517410.firebaseapp.com',
+  databaseURL: 'https://battlegrounds-517410-default-rtdb.europe-west1.firebasedatabase.app',
+  projectId: 'battlegrounds-517410',
+  appId: '1:107231088083:web:6c3c55122e0713e7b2f326',
 };

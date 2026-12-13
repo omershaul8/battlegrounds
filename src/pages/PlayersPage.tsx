@@ -184,7 +184,7 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look }: Canv
 function remoteScreen(status: GuestStatus, code: string, everLive: boolean): { status: string; hint?: string; busy?: boolean } | null {
   switch (status) {
     case 'joining':
-      return { status: 'Joining the game…' };
+      return { status: 'Joining the game…', hint: 'If this takes more than a few seconds, check the internet connection. A work or school network may block it.' };
     case 'waiting-dm':
       return everLive
         ? { status: 'Lost the DM — waiting for them to come back…', hint: 'This screen reconnects by itself when the DM\u2019s game is open again.' }
