@@ -41,7 +41,7 @@ export default function JoinPage() {
     e.preventDefault();
     const c = parseRoomCode(code);
     const n = name.trim().slice(0, 40);
-    if (!c) return setError('That doesn’t look like a room code. It has 8 letters and numbers, like WXYZ-K7QM.');
+    if (!c) return setError('That doesn’t look like a room code. It has 8 letters and numbers: ask your DM for it.');
     if (!n) return setError('Type your name, so the DM knows who joined.');
     setError('');
     setBusy(true);
@@ -72,7 +72,7 @@ export default function JoinPage() {
         <p>Battlegrounds v{APP_VERSION} · your DM gives you the room code or a link.</p>
         <label>
           Room code
-          <input id="join-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="WXYZ-K7QM" autoComplete="off" spellCheck={false} />
+          <input id="join-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code from your DM" autoComplete="off" spellCheck={false} />
         </label>
         <label>
           Your name

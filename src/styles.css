@@ -599,5 +599,6 @@ header.top .drive-badge + .mode-pill { margin-left: 0; }
 .join-card label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .join-card input { font-size: 16px; padding: 9px 10px; }
 .join-card #join-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; }
+.join-card #join-code::placeholder { font-family: inherit; letter-spacing: normal; text-transform: none; }
 .join-card .error { color: #fca5a5; font-size: 13px; }
 .join-card button.primary { padding: 10px; font-size: 15px; }
