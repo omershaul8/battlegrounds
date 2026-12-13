@@ -1,4 +1,4 @@
-import type { PlayerScene } from '../lib/playerView';
+import type { PlayerScene, SharedRoll } from '../lib/playerView';
 import type { Camera } from '../types';
 import type { MovementReach } from '../lib/renderScene';
 
@@ -26,7 +26,17 @@ export type SyncMessage =
    * Remote play, DM → one player: the token they move (null = none yet), whether they may move it now (else `note`
    * says why), and their own range when it isn't their turn (drawn fainter).
    */
-  | { type: 'you'; tokenId: string | null; canMove: boolean; note?: string; reach?: MovementReach | null }
+  | {
+      type: 'you'; tokenId: string | null; canMove: boolean; note?: string; reach?: MovementReach | null;
+      /** In combat and their initiative isn't in yet: roll d20 + this bonus. */
+      initiative?: { bonus: number } | null;
+    }
+  /** A ping: a pulse on the map for everyone for a few seconds (grid coordinates). The DM fills in `by` and `color`. */
+  | { type: 'ping'; id: number; x: number; y: number; by?: string; color?: string }
+  /** Remote play, player → DM: a dice roll the player chose to show everyone. */
+  | { type: 'roll'; roll: SharedRoll }
+  /** Remote play, player → DM: their initiative roll (fills their place in the turn order). */
+  | { type: 'initiative'; tokenId: string; total: number; text: string }
   /** Remote play, player → DM: drag my token to this square. `start` begins a new move (one undo step for the DM). */
   | { type: 'move'; tokenId: string; x: number; y: number; start?: boolean };
 

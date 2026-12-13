@@ -15,6 +15,7 @@ import { stepPath } from '../../lib/distance';
 import { snapWallPoint, wallAt } from '../../lib/walls';
 import { effectiveFog } from '../../lib/vision';
 import { useViewport } from '../../hooks/useViewport';
+import PingLayer, { holdToPing, type Ping } from '../PingLayer';
 import { useMapReady } from '../../hooks/useMapReady';
 import { perfOn, perfTime } from '../../lib/perf';
 import type { ScenarioStore } from '../../hooks/useScenario';
@@ -40,6 +41,9 @@ export interface CombatApi {
 
 interface Props {
   image: HTMLImageElement;
+  /** Pings on the map (press and hold with the Move tool), and where to send a new one (grid coordinates). */
+  pings?: Ping[];
+  onPing?: (x: number, y: number) => void;
   store: ScenarioStore;
   scenario: Scenario;
   tool: Tool;
@@ -148,6 +152,7 @@ export default function CombatCanvas(props: Props) {
   const { image, store, scenario, tool, selection, onSelect, draft, onTemplateCreated, ruler, onRuler, apiRef, showFog, fogMode, fogBrush, onCamera, wallMode, visible, onHoverToken } = props;
   const { wallHeight, measureMode, elevHeight, elevBrush, onPickHeight, showElevation, reach } = props;
   const { lightMode, lightPreset, paintLight, lightBrush, levels } = props;
+  const { pings, onPing } = props;
   const lightPainting = tool === 'light' && lightMode === 'paint';
   const brushSize = tool === 'elevation' ? elevBrush : lightPainting ? lightBrush : fogBrush;
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -388,10 +393,29 @@ export default function CombatCanvas(props: Props) {
     drag.current = { kind: 'pan', start: p, view, moved: false };
   };
 
+  // Press and hold with the Move tool: ping that spot for everyone (cancels the press's drag, if it hadn't moved).
+  const pingRef = useRef({ toGrid, onPing, local });
+  pingRef.current = { toGrid, onPing, local };
+  const hold = useMemo(
+    () =>
+      holdToPing((cx, cy) => {
+        const { toGrid: tg, onPing: op, local: lc } = pingRef.current;
+        if (!op) return;
+        const d = drag.current;
+        drag.current = null;
+        if (d && d.kind === 'token') store.settle();
+        const g = tg(lc({ clientX: cx, clientY: cy }));
+        op(g.x, g.y);
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
   const onPointerDown = (e: React.PointerEvent) => {
     const p = local(e);
     const g = toGrid(p);
     (e.target as Element).setPointerCapture(e.pointerId);
+    if (tool === 'select' && onPing && e.button === 0) hold.down(e);
 
     // Right-click ends a wall line; otherwise right/middle drag pans.
     if (e.button === 2 && tool === 'walls' && chainStart) {
@@ -567,6 +591,7 @@ export default function CombatCanvas(props: Props) {
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
+    hold.move(e);
     const p = local(e);
     const d = drag.current;
     if (!d) {
@@ -692,6 +717,7 @@ export default function CombatCanvas(props: Props) {
   };
 
   const onPointerUp = () => {
+    hold.up();
     const d = drag.current;
     drag.current = null;
     if (!d) return;
@@ -727,6 +753,8 @@ export default function CombatCanvas(props: Props) {
         : hoverCursor ?? 'grab';
 
   return (
+    <>
+    <PingLayer pings={pings ?? []} view={view} grid={grid} left={canvasRef.current?.offsetLeft ?? 0} top={canvasRef.current?.offsetTop ?? 0} />
     <canvas
       ref={canvasRef}
       style={{ cursor }}
@@ -743,5 +771,6 @@ export default function CombatCanvas(props: Props) {
       onDoubleClick={() => tool === 'walls' && setChainStart(null)}
       onContextMenu={(e) => e.preventDefault()}
     />
+    </>
   );
 }

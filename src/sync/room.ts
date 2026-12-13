@@ -1,6 +1,6 @@
 import type { SyncMessage, Transport } from './transport';
 import { HEARTBEAT_MS, TIMEOUT_MS } from './transport';
-import type { SignalDb } from './signalDb';
+import { RoomError, type SignalDb } from './signalDb';
 import type { Pipe, Rtc } from './rtc';
 import { Decoder, encode } from './wire';
 import { newRoomCode } from './roomCode';
@@ -180,24 +180,30 @@ export class RoomHost implements Transport {
   };
   private closed = false;
   private beat: ReturnType<typeof setInterval> | null = null;
+  private claimedAt = 0;
 
   constructor(
     private db: SignalDb,
     private rtc: Rtc | null,
     code?: string,
     private prepMap: MapPrep = async (b) => b,
+    /** The code is the campaign's own: never switch to another one if it's taken. */
+    private fixed = false,
   ) {
     this.code = code ?? newRoomCode();
   }
 
-  /** Claims the room (a new code if this one is taken) and starts answering players. */
+  /** Claims the room (a new code if this one is taken, unless it's fixed) and starts answering players. */
   async open(): Promise<string> {
     for (let tries = 0; ; tries++) {
       try {
         await this.claim();
         break;
       } catch (e) {
-        if (tries >= 4) throw e;
+        if (this.fixed && (e as Error)?.message === 'taken') {
+          throw new RoomError('This game is already open in another window or on another device. Close it there, or press New code.', 'taken');
+        }
+        if (this.fixed || tries >= 4) throw e;
         this.code = newRoomCode();
       }
     }
@@ -230,7 +236,10 @@ export class RoomHost implements Transport {
     const path = room(this.code);
     const owner = await this.db.get(`${path}/owner`);
     if (owner && owner !== this.db.uid) throw new Error('taken');
-    await this.db.update(path, { owner: this.db.uid, open: true, createdAt: Date.now() });
+    // createdAt also marks this host's own claim: a closing host only removes the room if it is still its own (the
+    // same code may already be open again, e.g. "Start a new game" with a campaign's fixed code).
+    this.claimedAt = Date.now() + Math.random();
+    await this.db.update(path, { owner: this.db.uid, open: true, createdAt: this.claimedAt });
     await this.db.onDisconnectRemove(path);
   }
 
@@ -410,8 +419,11 @@ export class RoomHost implements Transport {
         p.pipe?.close();
         p.closeRtc?.();
       });
-      void this.db.remove(path).catch(() => {});
-      void this.db.cancelOnDisconnect(path).catch(() => {});
+      void this.db.get(`${path}/createdAt`).then((at) => {
+        if (at !== this.claimedAt) return; // someone (maybe this browser again) has reopened it since
+        void this.db.remove(path).catch(() => {});
+        void this.db.cancelOnDisconnect(path).catch(() => {});
+      }, () => {});
     }, 300);
     this.peers.clear();
     this.emitPeers();

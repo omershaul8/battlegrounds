@@ -1,27 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { newRoomCode } from '../sync/roomCode';
 import { RoomHost, type RoomPlayer } from '../sync/room';
 import { roomDb, roomRtc } from '../sync/connect';
 import { prepareMapForPlayers } from '../sync/mapPrep';
 import { RoomError } from '../sync/signalDb';
 import type { Camera } from '../types';
-
-const CODE_KEY = 'battlegrounds:roomCode';
-
-function savedCode(): string | undefined {
-  try {
-    return sessionStorage.getItem(CODE_KEY) ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-function saveCode(code: string | null): void {
-  try {
-    if (code) sessionStorage.setItem(CODE_KEY, code);
-    else sessionStorage.removeItem(CODE_KEY);
-  } catch {
-    /* the code just isn't kept over a reload */
-  }
-}
 
 export type RoomState =
   | { status: 'off' }
@@ -31,18 +14,27 @@ export type RoomState =
   | { status: 'error'; message: string };
 
 /**
- * The DM's remote game room while the combat page is open in remote mode. The code is kept for this tab, so reloading
- * the page reopens the same room and players reconnect by themselves.
+ * The DM's remote game room while the combat page is open in remote mode. Each campaign keeps its own code
+ * (`code`, saved with `onCode`), so the link players have works every session, and reloading the page reopens the
+ * same room (players reconnect by themselves). "New code" makes a fresh one if the link shouldn't work anymore.
  */
-export function useRemoteRoom(enabled: boolean) {
+export function useRemoteRoom(enabled: boolean, code: string | undefined, onCode: (code: string) => void) {
   const [host, setHost] = useState<RoomHost | null>(null);
   const [state, setState] = useState<RoomState>({ status: 'off' });
   const [players, setPlayers] = useState<RoomPlayer[]>([]);
   const [run, setRun] = useState(0);
   const [ended, setEnded] = useState(false);
+  /** Switching to a new code ends the old room for its players (their link no longer works). */
+  const endOld = useRef(false);
+  const onCodeRef = useRef(onCode);
+  onCodeRef.current = onCode;
+  // A campaign without a code yet gets one (saved with the campaign).
+  useEffect(() => {
+    if (enabled && !code) onCodeRef.current(newRoomCode());
+  }, [enabled, code]);
 
   useEffect(() => {
-    if (!enabled || ended) return;
+    if (!enabled || ended || !code) return;
     let cancelled = false;
     let h: RoomHost | null = null;
     let off = () => {};
@@ -50,18 +42,17 @@ export function useRemoteRoom(enabled: boolean) {
     roomDb()
       .then(async (db) => {
         if (cancelled) return;
-        h = new RoomHost(db, roomRtc(), savedCode(), prepareMapForPlayers);
+        h = new RoomHost(db, roomRtc(), code, prepareMapForPlayers, true);
         // The database waits quietly while it can't connect; don't leave the DM looking at "Opening…" forever.
-        const code = await Promise.race([
+        const opened = await Promise.race([
           h.open(),
           new Promise<never>((_, reject) => setTimeout(() => reject(new RoomError(
             'Can\u2019t reach the game server. Check the internet connection (a work or school network may block it).', 'unreachable')), 20000)),
         ]);
         if (cancelled) return h.close();
-        saveCode(code);
         off = h.onPlayers(setPlayers);
         setHost(h);
-        setState({ status: 'open', code });
+        setState({ status: 'open', code: opened });
       })
       .catch((e) => {
         h?.close();
@@ -72,24 +63,30 @@ export function useRemoteRoom(enabled: boolean) {
     return () => {
       cancelled = true;
       off();
-      h?.close();
+      h?.close(endOld.current);
+      endOld.current = false;
       setHost(null);
       setPlayers([]);
     };
-  }, [enabled, ended, run]);
+  }, [enabled, ended, run, code]);
 
-  /** Ends the game for everyone; a new game gets a new code. */
+  /** Ends the game for everyone (the campaign keeps its code for next time). */
   const endGame = useCallback(() => {
     host?.close(true);
-    saveCode(null);
     setEnded(true);
     setState({ status: 'ended' });
   }, [host]);
 
   const newGame = useCallback(() => {
-    saveCode(null);
     setEnded(false);
     setRun((n) => n + 1);
+  }, []);
+
+  /** A fresh code: the old link stops working (players need the new one). */
+  const newCode = useCallback(() => {
+    endOld.current = true;
+    setEnded(false);
+    onCodeRef.current(newRoomCode());
   }, []);
 
   const retry = useCallback(() => setRun((n) => n + 1), []);
@@ -97,5 +94,5 @@ export function useRemoteRoom(enabled: boolean) {
   /** "Everyone look here": players' screens pan to this view once. */
   const look = useCallback((camera: Camera) => host?.send({ type: 'look', camera }), [host]);
 
-  return { host, state, players, endGame, newGame, retry, look };
+  return { host, state, players, endGame, newGame, retry, look, newCode };
 }

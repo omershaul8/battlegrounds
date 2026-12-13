@@ -15,6 +15,8 @@ export interface RemoteInfo {
   onNew: () => void;
   onRetry: () => void;
   onLook: () => void;
+  /** Replace the campaign's code (the old link stops working). */
+  onNewCode: () => void;
   /** Tokens a player can be given to move (party first). */
   tokens: { id: string; name: string }[];
   assignedTo: (playerName: string) => string | null;
@@ -45,6 +47,7 @@ function RemoteRoom({ info }: { info: RemoteInfo }) {
   const { state, players } = info;
   const [copied, setCopied] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [confirmCode, setConfirmCode] = useState(false);
   if (state.status === 'starting' || state.status === 'off') return <p className="room-note" role="status">Opening a game room…</p>;
   if (state.status === 'error') {
     return (
@@ -77,6 +80,18 @@ function RemoteRoom({ info }: { info: RemoteInfo }) {
           {copied ? 'Copied ✓' : 'Copy link'}
         </button>
       </div>
+      {confirmCode ? (
+        <div className="row room-confirm">
+          <span className="hint">The old link and code stop working.</span>
+          <button type="button" id="room-new-code-yes" className="small danger" onClick={() => { setConfirmCode(false); info.onNewCode(); }}>New code</button>
+          <button type="button" className="small" onClick={() => setConfirmCode(false)}>Cancel</button>
+        </div>
+      ) : (
+        <p className="room-note">
+          This campaign keeps this code every session.{' '}
+          <button type="button" id="room-new-code" className="linkish" onClick={() => setConfirmCode(true)}>New code</button>
+        </p>
+      )}
       <ul className="room-players" aria-label="Players in the game">
         {players.length === 0 && <li className="empty">No players yet. Send them the link, or the code to type at …/#join.</li>}
         {players.map((p) => (

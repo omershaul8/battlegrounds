@@ -15,6 +15,9 @@ import PerfOverlay from '../components/PerfOverlay';
 import { perfOn, perfTime } from '../lib/perf';
 import { registerMapFile } from '../lib/draw';
 import RollCards from '../components/RollCards';
+import DiceTray from '../components/combat/DiceTray';
+import { rollInitiative } from '../lib/initiative';
+import PingLayer, { PING_MS, holdToPing, type Ping } from '../components/PingLayer';
 import type { GuestStatus, RoomGuest } from '../sync/room';
 import type { SyncMessage } from '../sync/transport';
 import { formatRoomCode } from '../sync/roomCode';
@@ -39,9 +42,12 @@ interface CanvasProps {
   onMove?: (tokenId: string, x: number, y: number, start: boolean) => void;
   /** Remote: why they can't move right now ("Wait for your turn."). */
   onNote?: (text: string) => void;
+  /** Pings to show, and (remote) where this player pings by pressing and holding. */
+  pings?: Ping[];
+  onPing?: (x: number, y: number) => void;
 }
 
-function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN = 0, own, onMove, onNote }: CanvasProps) {
+function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN = 0, own, onMove, onNote, pings = [], onPing }: CanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const local = useViewport(canvasRef, image);
   const mapReady = useMapReady();
@@ -133,12 +139,29 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
     if (perfOn) perfTime('players frame draw', performance.now() - t0);
   }, [mapReady, scene, image, view.x, view.y, view.scale, w, h, tplCells, imgTick, hover, dragPos, own?.reach]);
 
+  // Press and hold: ping that spot (cancels the press's drag).
+  const pingRef = useRef({ onPing, gridAt: (_x: number, _y: number): Point => ({ x: 0, y: 0 }) });
+  const hold = useMemo(
+    () =>
+      holdToPing((cx, cy) => {
+        const { onPing: op, gridAt: ga } = pingRef.current;
+        if (!op) return;
+        tokenDrag.current = null;
+        drag.current = null;
+        setDragPos(null);
+        const g = ga(cx, cy);
+        op(g.x, g.y);
+      }),
+    [],
+  );
+
   const gridAt = (clientX: number, clientY: number): Point => {
     const r = canvasRef.current!.getBoundingClientRect();
     const ix = (clientX - r.left - view.x) / view.scale;
     const iy = (clientY - r.top - view.y) / view.scale;
     return { x: (ix - scene.grid.offsetX) / scene.grid.cellSize, y: (iy - scene.grid.offsetY) / scene.grid.cellSize };
   };
+  pingRef.current = { onPing, gridAt };
   const tokenUnder = (clientX: number, clientY: number): string | null => {
     const { x: gx, y: gy } = gridAt(clientX, clientY);
     for (let i = scene.tokens.length - 1; i >= 0; i--) {
@@ -158,6 +181,8 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
   };
 
   return (
+    <>
+    <PingLayer pings={pings} view={view} grid={scene.grid} />
     <canvas
       ref={canvasRef}
       data-testid="players-canvas"
@@ -166,6 +191,8 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
         takeOver();
       }}
       onPointerDown={(e) => {
+        if (onPing && pointers.current.size === 0 && !tokenDrag.current) hold.down(e);
+        else hold.cancel();
         // Their own token: drag it (it doesn't stop following the DM's view).
         if (own?.tokenId && pointers.current.size === 0 && tokenUnder(e.clientX, e.clientY) === own.tokenId) {
           if (own.canMove) {
@@ -190,6 +217,7 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
         }
       }}
       onPointerMove={(e) => {
+        hold.move(e);
         const td = tokenDrag.current;
         if (td) {
           const g = gridAt(e.clientX, e.clientY);
@@ -217,6 +245,8 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
         local.panTo({ ...d.view, x: d.view.x + e.clientX - d.start.x, y: d.view.y + e.clientY - d.start.y });
       }}
       onPointerUp={(e) => {
+        hold.up();
+        pointers.current.delete(e.pointerId);
         if (tokenDrag.current) {
           // Keep showing it where it was dropped until the DM's picture comes back (or briefly, if nothing changed).
           tokenDrag.current = null;
@@ -228,6 +258,8 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
         drag.current = null;
       }}
       onPointerCancel={(e) => {
+        hold.cancel();
+        pointers.current.delete(e.pointerId);
         if (tokenDrag.current) {
           tokenDrag.current = null;
           setTimeout(() => setDragPos(null), 1500);
@@ -239,6 +271,7 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
       }}
       onPointerLeave={() => setHover(null)}
     />
+    </>
   );
 }
 
@@ -276,6 +309,16 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
   const [look, setLook] = useState<{ camera: Camera; n: number } | null>(null);
   const [fitN, setFitN] = useState(0);
   const [you, setYou] = useState<Extract<SyncMessage, { type: 'you' }> | null>(null);
+  const [pings, setPings] = useState<Ping[]>([]);
+  const [diceOpen, setDiceOpen] = useState(false);
+  /** Rolls stay on this screen unless the player shows them (or turns on Show everyone). */
+  const [shareAll, setShareAll] = useState(false);
+  const showPing = (p: Ping) => {
+    setPings((list) => (list.some((x) => x.id === p.id) ? list : [...list.filter((x) => Date.now() - x.id < PING_MS), p].slice(-8)));
+    setTimeout(() => setPings((list) => list.filter((x) => x.id !== p.id)), PING_MS);
+  };
+  const showPingRef = useRef(showPing);
+  showPingRef.current = showPing;
   const [note, setNote] = useState<{ text: string; n: number } | null>(null);
   useEffect(() => {
     if (!note) return;
@@ -332,6 +375,10 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
       }
       if (m.type === 'standby') {
         setStatus('standby');
+        return;
+      }
+      if (m.type === 'ping') {
+        if (Number.isFinite(m.x) && Number.isFinite(m.y)) showPingRef.current({ id: m.id, x: m.x, y: m.y, by: m.by ?? 'DM', color: m.color ?? '#facc15' });
         return;
       }
       if (m.type === 'you') {
@@ -404,14 +451,21 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
   const dmSharing = !!scene?.camera;
 
   return (
-    <div className="players-page">
+    <div className={`players-page${remote && !isFullscreen ? ' with-controls' : ''}`}>
       {perfOn && <PerfOverlay />}
       {ready && (
         <PlayersCanvas image={image} scene={scene} followDm={remote ? followDm : true}
           onUnfollow={remote ? () => setFollowDm(false) : undefined} look={remote ? look : null} fitN={fitN}
           own={remote ? you : null}
           onMove={(tokenId, x, y, start) => guest?.send({ type: 'move', tokenId, x, y, ...(start ? { start } : {}) })}
-          onNote={(text) => setNote((n) => ({ text, n: (n?.n ?? 0) + 1 }))} />
+          onNote={(text) => setNote((n) => ({ text, n: (n?.n ?? 0) + 1 }))}
+          pings={pings}
+          onPing={remote ? (x, y) => {
+            const id = Date.now() + Math.random();
+            const own = scene.tokens.find((t) => t.id === you?.tokenId);
+            showPing({ id, x, y, by: guest!.name, color: own?.color ?? '#2dd4bf' });
+            guest!.send({ type: 'ping', id, x, y });
+          } : undefined} />
       )}
       {!ready && (
         remoteNote ? (
@@ -439,6 +493,24 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
       {ready && scene.initiative && scene.initiative.entries.length > 0 && <TurnStrip initiative={scene.initiative} />}
       {ready && <RollCards rolls={scene.rolls} />}
       {note && <div className="players-note" role="status" key={note.n}>{note.text}</div>}
+      {remote && ready && you?.initiative && you.tokenId && (
+        <button type="button" id="roll-initiative" className="players-init primary" onClick={() => {
+          const r = rollInitiative(you.initiative!.bonus);
+          guest!.send({ type: 'initiative', tokenId: you.tokenId!, total: r.total, text: r.text });
+          if (shareAll) guest!.send({ type: 'roll', roll: { id: Date.now(), tokenId: you.tokenId!, result: r.result } });
+          setNote((n) => ({ text: `Initiative: ${r.total} (${r.text})`, n: (n?.n ?? 0) + 1 }));
+        }}>
+          Roll initiative · d20{you.initiative.bonus ? (you.initiative.bonus > 0 ? ` + ${you.initiative.bonus}` : ` − ${-you.initiative.bonus}`) : ''}
+        </button>
+      )}
+      {remote && ready && diceOpen && (
+        <DiceTray player split
+          who={scene.tokens.find((t) => t.id === you?.tokenId)?.name}
+          whoId={you?.tokenId ?? undefined}
+          onClose={() => setDiceOpen(false)}
+          shareAll={shareAll} onShareAll={setShareAll}
+          onShare={(r) => guest!.send({ type: 'roll', roll: r })} />
+      )}
       {showRelay && (
         <button type="button" id="relay-chip" className={`relay-chip${relayOpen ? ' open' : ''}`} aria-expanded={relayOpen}
           onClick={() => setRelayOpen((o) => !o)}
@@ -456,6 +528,11 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
       {/* Controls hide in full screen so the TV only shows the map. */}
       {!isFullscreen && (
         <div className="players-controls">
+          {remote && ready && (
+            <button type="button" id="dice-button" aria-pressed={diceOpen} className={diceOpen ? 'active' : ''} onClick={() => setDiceOpen((o) => !o)} title="Roll dice (only you see them unless you show everyone)">
+              Dice
+            </button>
+          )}
           {remote && ready && (
             <button type="button" id="follow-dm" aria-pressed={followDm && dmSharing} className={followDm && dmSharing ? 'active' : ''}
               disabled={!dmSharing} onClick={() => setFollowDm((f) => !f)}

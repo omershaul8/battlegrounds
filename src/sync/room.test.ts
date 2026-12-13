@@ -175,4 +175,15 @@ describe('remote room', () => {
     expect(moves[moves.length - 1]).toEqual(['Ana', '9,2']);
     host.close();
   });
+
+  it('keeps a campaign\'s fixed code: a second window can\'t take it, and it never switches to another code', async () => {
+    const { server, rtc } = setup();
+    const first = new RoomHost(server.client('dm-a'), rtc, 'WXYZK7QM', undefined, true);
+    expect(await first.open()).toBe('WXYZK7QM');
+    const second = new RoomHost(server.client('dm-b'), rtc, 'WXYZK7QM', undefined, true);
+    await expect(second.open()).rejects.toThrow(/already open/);
+    first.close();
+    await wait(400);
+    expect(await new RoomHost(server.client('dm-c'), rtc, 'WXYZK7QM', undefined, true).open()).toBe('WXYZK7QM');
+  });
 });

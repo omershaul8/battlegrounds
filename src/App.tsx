@@ -396,7 +396,9 @@ export default function App() {
           saveNote={cloud.user ? (campaignForPage.drive ? 'Kept in your Google Drive.' : 'Saved in this browser only.') : undefined}
           onUpload={cloud.user && !campaignForPage.drive ? () => uploadToDrive(campaignForPage.id) : undefined} />
       ) : page === 'combat' && scenario && image ? (
-        <CombatPage image={image} scenario={scenario} store={store} onImport={onImport} importStatus={status} mode={mode ?? 'local'} />
+        <CombatPage image={image} scenario={scenario} store={store} onImport={onImport} importStatus={status} mode={mode ?? 'local'}
+          roomCode={activeCampaign?.roomCode}
+          onRoomCode={(code) => activeCampaign && camps.edit(activeCampaign.id, (c) => ({ ...c, roomCode: code }))} />
       ) : page === 'combat' ? null : (
         <>
           <SetupPage

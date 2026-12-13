@@ -65,3 +65,26 @@ describe('remote players moving their own token', () => {
     expect(ownPlayerReach(hidden, r, null, null)).toBeNull();
   });
 });
+
+describe('remote players rolling', () => {
+  it('fills a player\'s empty initiative from their roll and sorts, but never overwrites one', async () => {
+    const { playerInitiative, rollInitiative } = await import('./initiative');
+    const r = rollInitiative(3, () => 14);
+    expect(r.total).toBe(17);
+    expect(r.text).toContain('14 + 3 = 17');
+    let s = base({ combat: { round: 1, turn: null, order: [{ tokenId: 'bram', value: 12 }, { tokenId: 'thalia', value: null }] } });
+    s = playerInitiative(s, 'thalia', 17, r.text);
+    expect(s.combat!.order.map((e) => [e.tokenId, e.value])).toEqual([['thalia', 17], ['bram', 12]]);
+    expect(playerInitiative(s, 'thalia', 3, 'x')).toBe(s); // already set (by the roll or the DM)
+    expect(playerInitiative(s, 'nobody', 3, 'x')).toBe(s);
+  });
+
+  it('names a player\'s roll after their token, or the player when they have none', async () => {
+    const { toPlayerRoll } = await import('./playerView');
+    const result = { total: 9, terms: [{ kind: 'dice' as const, sides: 20, count: 1, rolls: [{ value: 9, kept: true }] }] } as unknown as import('./dice').RollResult;
+    const s = base();
+    expect(toPlayerRoll({ id: 1, result, by: 'Ana', tokenId: 'thalia' }, s.tokens).who).toBe('thalia');
+    expect(toPlayerRoll({ id: 1, result, by: 'Ana' }, s.tokens).who).toBe('Ana');
+    expect(toPlayerRoll({ id: 1, result }, s.tokens).who).toBe('DM');
+  });
+});

@@ -7,7 +7,7 @@ import type { MovementReach } from '../lib/renderScene';
 import type { LightLevel } from '../types';
 import { uid } from '../lib/scenario';
 import { createLocalChannel } from '../sync/localChannel';
-import { HEARTBEAT_MS, TIMEOUT_MS, type Transport } from '../sync/transport';
+import { HEARTBEAT_MS, TIMEOUT_MS, type SyncMessage, type Transport } from '../sync/transport';
 import type { RoomHost } from '../sync/room';
 
 const mapIds = new WeakMap<Blob, string>();
@@ -185,5 +185,9 @@ export function usePlayersBroadcast(
   }, []);
 
   /** The DM's live view moved (players following the DM get it on the next frame). */
-  return { connected, unsupported, scene, cameraMoved: schedule };
+  /** Sends a one-off message to the players screen(s), e.g. a ping (not while they see the loading screen). */
+  const send = useCallback((m: SyncMessage) => {
+    if (live.current.enabled && live.current.ready) transport.current?.send(m);
+  }, []);
+  return { connected, unsupported, scene, cameraMoved: schedule, send };
 }

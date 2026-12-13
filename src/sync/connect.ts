@@ -10,16 +10,20 @@ export const fakeRoom = import.meta.env.DEV && params().has('fakeRoom');
 export const forceRelay = import.meta.env.DEV && params().has('forceRelay');
 
 let fake: FakeServer | null = null;
+let fakeClient: Promise<SignalDb> | null = null;
 
-/** The database where players meet the DM: Firebase, or the dev stand-in. */
+/** The database where players meet the DM: Firebase, or the dev stand-in. One signed-in user per tab, like Firebase. */
 export async function roomDb(): Promise<SignalDb> {
   if (fakeRoom) {
-    fake ??= crossTabServer();
-    // Let the snapshot from other tabs arrive first.
-    await new Promise((r) => setTimeout(r, 150));
-    const client = fake.client();
-    window.addEventListener('pagehide', () => client.disconnect());
-    return client;
+    fakeClient ??= (async () => {
+      fake ??= crossTabServer();
+      // Let the snapshot from other tabs arrive first.
+      await new Promise((r) => setTimeout(r, 150));
+      const client = fake.client();
+      window.addEventListener('pagehide', () => client.disconnect());
+      return client;
+    })();
+    return fakeClient;
   }
   return firebaseDb();
 }

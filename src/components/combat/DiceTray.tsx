@@ -21,9 +21,9 @@ const HISTORY_KEY = 'battlegrounds:dice-history';
 const HISTORY_MAX = 30;
 const LONG_PRESS_MS = 450;
 
-function loadHistory(): Entry[] {
+function loadHistory(key = HISTORY_KEY): Entry[] {
   try {
-    const raw = localStorage.getItem(HISTORY_KEY);
+    const raw = localStorage.getItem(key);
     const list = raw ? (JSON.parse(raw) as Entry[]) : [];
     return Array.isArray(list) ? list.slice(0, HISTORY_MAX) : [];
   } catch {
@@ -31,9 +31,9 @@ function loadHistory(): Entry[] {
   }
 }
 
-function saveHistory(list: Entry[]) {
+function saveHistory(list: Entry[], key = HISTORY_KEY) {
   try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
+    localStorage.setItem(key, JSON.stringify(list));
   } catch {
     /* storage unavailable: history lasts for this visit only */
   }
@@ -76,22 +76,26 @@ interface Props {
   onShareAll?: (on: boolean) => void;
   /** Show a roll on the players screen. */
   onShare?: (roll: SharedRoll) => void;
+  /** A remote player's own tray: rolls are private until shown to everyone (the other players and the DM). */
+  player?: boolean;
 }
 
 /** Quick-roll popover under the toolbar's Dice button. */
-export default function DiceTray({ who, whoId, onClose, request, split, shareAll, onShareAll, onShare }: Props) {
+export default function DiceTray({ who, whoId, onClose, request, split, shareAll, onShareAll, onShare, player }: Props) {
   const [adv, setAdv] = useState<Advantage>('normal');
   const [mod, setMod] = useState(0);
   const [pool, setPool] = useState<DicePool>({});
   const [formula, setFormula] = useState('');
   const [error, setError] = useState('');
-  const [history, setHistory] = useState<Entry[]>(loadHistory);
+  // A player's rolls are kept apart from the DM's (a DM testing in two tabs of one browser).
+  const historyKey = player ? `${HISTORY_KEY}:player` : HISTORY_KEY;
+  const [history, setHistory] = useState<Entry[]>(() => loadHistory(historyKey));
   const [showHistory, setShowHistory] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number; arrow: number } | null>(null);
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; long: boolean } | null>(null);
 
-  useEffect(() => saveHistory(history), [history]);
+  useEffect(() => saveHistory(history, historyKey), [history, historyKey]);
 
   // Sit under the toolbar's Dice button (the toolbar wraps, so measure it).
   useLayoutEffect(() => {
@@ -242,9 +246,9 @@ export default function DiceTray({ who, whoId, onClose, request, split, shareAll
           {last.advSkipped && <div className="hint">No single d20 in this roll, so advantage was not applied.</div>}
           {split && (
             last.shared ? (
-              <span className="shared-note">Shown to players ✓</span>
+              <span className="shared-note">{player ? 'Shown to everyone ✓' : 'Shown to players ✓'}</span>
             ) : (
-              <button type="button" id="share-roll" className="small" onClick={() => share(last)}>Show players</button>
+              <button type="button" id="share-roll" className="small" onClick={() => share(last)}>{player ? 'Show everyone' : 'Show players'}</button>
             )
           )}
         </div>
@@ -259,9 +263,9 @@ export default function DiceTray({ who, whoId, onClose, request, split, shareAll
 
       <footer className="dice-foot">
         {split && (
-          <label className="check" title="Show every roll on the players screen">
+          <label className="check" title={player ? 'Show every roll to the other players and the DM (off: your rolls stay on your screen)' : 'Show every roll on the players screen'}>
             <input id="share-all-rolls" type="checkbox" checked={!!shareAll} onChange={(e) => onShareAll?.(e.target.checked)} />
-            Share all rolls
+            {player ? 'Show everyone' : 'Share all rolls'}
           </label>
         )}
         {history.length > 1 && (

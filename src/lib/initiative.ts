@@ -1,5 +1,5 @@
 import type { Combat, CombatEntry, Scenario, Token } from '../types';
-import { cryptoDie, formatDice, parseDice, rollTerms } from './dice';
+import { cryptoDie, formatDice, parseDice, rollTerms, type RollResult } from './dice';
 import { resetTrail } from './scenario';
 import { tickAreas } from './areaEffects';
 
@@ -71,6 +71,23 @@ export function rollMonsters(s: Scenario, die: (sides: number) => number = crypt
     }),
   }));
   return sortCombat(rolled);
+}
+
+/** d20 + bonus, as a remote player rolls initiative on their own screen. */
+export function rollInitiative(bonus: number, die: (sides: number) => number = cryptoDie): { total: number; text: string; result: RollResult } {
+  const terms = parseDice(bonus ? `1d20${bonus > 0 ? '+' : ''}${bonus}` : '1d20');
+  const result = rollTerms(terms, die);
+  const d20 = result.terms[0].kind === 'dice' ? result.terms[0].rolls[0].value : 0;
+  const text = `${formatDice(terms)}: ${d20}${bonus ? (bonus > 0 ? ` + ${bonus}` : ` − ${-bonus}`) : ''} = ${result.total}`;
+  return { total: result.total, text, result };
+}
+
+/** A remote player's initiative roll: fills their place if it's still empty (the DM may have typed one), then sorts. */
+export function playerInitiative(s: Scenario, tokenId: string, total: number, text: string): Scenario {
+  const e = s.combat?.order.find((x) => x.tokenId === tokenId);
+  if (!e || e.value !== null || !Number.isFinite(total)) return s;
+  const set = withCombat(s, (c) => ({ ...c, order: c.order.map((x) => (x.tokenId === tokenId ? { ...x, value: Math.round(total), roll: String(text).slice(0, 80) } : x)) }));
+  return sortCombat(set);
 }
 
 export function setValue(s: Scenario, tokenId: string, value: number | null): Scenario {

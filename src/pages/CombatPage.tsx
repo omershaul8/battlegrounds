@@ -8,7 +8,7 @@ import { setTokenElevation } from '../lib/scenario';
 import { newToken } from '../lib/scenario';
 import { exploreFog, visibility } from '../lib/vision';
 import { lightLevels, lightsEnteredBy } from '../lib/lighting';
-import { isParty, nextTurn, prevTurn, skipHidden } from '../lib/initiative';
+import { isParty, nextTurn, playerInitiative, prevTurn, skipHidden } from '../lib/initiative';
 import InitiativePanel from '../components/combat/InitiativePanel';
 import { PlayersSettings, PlayersStrip } from '../components/combat/PlayersPanel';
 import SettingsDrawer, { type SettingsTab } from '../components/combat/SettingsDrawer';
@@ -17,6 +17,7 @@ import { useRemoteRoom } from '../hooks/useRemoteRoom';
 import { assignToken, assignedToken, dragTokenTo, moveBlockReason, nextTurnReach } from '../lib/playerMoves';
 import { ownPlayerReach } from '../lib/playerView';
 import type { SyncMessage } from '../sync/transport';
+import { PING_MS, type Ping } from '../components/PingLayer';
 import type { Mode } from '../lib/settings';
 import { BRUSH_SIZES, NO_FOG, mapCellBounds } from '../lib/fog';
 
@@ -32,8 +33,8 @@ import { DEFAULT_PLAYERS, type Camera, type Scenario, type Template } from '../t
 import { areasAt, difficultCells } from '../lib/areaEffects';
 import { effectiveSpeed, movedFt, reachableCells, reachFootprint } from '../lib/reach';
 import type { MovementReach } from '../lib/renderScene';
-import { tokensPlayersSee, type SharedRoll } from '../lib/playerView';
-import { ROLL_SHOW_MS } from '../components/RollCards';
+import { toPlayerRoll, tokensPlayersSee, type SharedRoll } from '../lib/playerView';
+import RollCards, { ROLL_SHOW_MS } from '../components/RollCards';
 import { downloadText, safeName } from '../lib/download';
 import { blobToDataUrl, exportScenario } from '../lib/scenarioIO';
 
@@ -44,18 +45,25 @@ interface Props {
   onImport: (file: File) => void;
   importStatus: string;
   mode: Mode;
+  /** Remote play: the campaign's room code (absent = none yet) and how to save a new one. */
+  roomCode?: string;
+  onRoomCode?: (code: string) => void;
 }
 
 function fileName(name: string) {
   return `${safeName(name)}.battlegrounds.json`;
 }
 
-export default function CombatPage({ image, scenario, store, onImport, importStatus, mode }: Props) {
+export default function CombatPage({ image, scenario, store, onImport, importStatus, mode, roomCode, onRoomCode }: Props) {
   perfCount('combat page renders');
   // "split" = someone else is watching: a second window (split screen) or players' own devices (remote).
   const remoteMode = mode === 'remote';
   const split = mode === 'split' || remoteMode;
-  const room = useRemoteRoom(remoteMode);
+  const roomCodeFallback = useRef<string | undefined>(undefined);
+  const room = useRemoteRoom(remoteMode, roomCode ?? roomCodeFallback.current, (c) => {
+    roomCodeFallback.current = c;
+    onRoomCode?.(c);
+  });
   const [tool, setTool] = useState<Tool>('select');
   const [selection, setSelection] = useState<Selection>(null);
   const [draft, setDraft] = useState<TemplateDraft>({ kind: 'circle', sizeFt: 20, color: AREA_COLORS[0] });
@@ -187,16 +195,53 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   // The conditions popup follows what the DM is pointing at, or else the selected token.
   const [dmHover, setDmHover] = useState<string | null>(null);
   const focus = dmHover ?? (selection?.kind === 'token' ? selection.id : null);
-  const { connected, unsupported, scene: playerScene, cameraMoved } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach, vis?.dim ?? null, levels, playersReady, sharedRolls, room.host);
+  const { connected, unsupported, scene: playerScene, cameraMoved, send: sendPlayers } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach, vis?.dim ?? null, levels, playersReady, sharedRolls, room.host);
+
+  // Pings: press and hold on the map (the DM here, players on their screens). Everyone sees them for a few seconds.
+  const [pings, setPings] = useState<Ping[]>([]);
+  const showPing = useCallback((p: Ping) => {
+    setPings((list) => [...list.filter((x) => Date.now() - x.id < PING_MS), p].slice(-8));
+    setTimeout(() => setPings((list) => list.filter((x) => x !== p)), PING_MS);
+  }, []);
+  const pingFrom = useCallback((x: number, y: number, by: string, color: string, id?: number) => {
+    // A player's own id is kept, so their screen (which shows it at once) doesn't show it twice.
+    const p: Ping = { id: typeof id === 'number' && Number.isFinite(id) ? id : Date.now() + Math.random(), x, y, by, color };
+    showPing(p);
+    sendPlayers({ type: 'ping', ...p });
+  }, [showPing, sendPlayers]);
+  const onDmPing = useCallback((x: number, y: number) => pingFrom(x, y, 'DM', '#facc15'), [pingFrom]);
 
   // Remote players move their own token: at once, with the DM-drag rules (the DM doesn't approve anything). In combat
   // only on their own turn (moveBlockReason).
   const latestScenario = useRef(scenario);
   latestScenario.current = scenario;
+  const pingRef = useRef(pingFrom);
+  pingRef.current = pingFrom;
   useEffect(() => {
     const host = room.host;
     if (!host) return;
     return host.onPlayerMessage((m, from) => {
+      if (m.type === 'ping') {
+        if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) return;
+        const t = assignedToken(latestScenario.current, from.name);
+        pingRef.current(m.x, m.y, from.name, t && !t.hidden ? t.color : '#2dd4bf', m.id);
+        return;
+      }
+      if (m.type === 'roll') {
+        // A roll the player showed everyone: on the DM's screen and every player's (as the player's name or token).
+        const mine = assignedToken(latestScenario.current, from.name);
+        const r = m.roll;
+        if (!r?.result || !Number.isFinite(r.result.total)) return;
+        const roll: SharedRoll = { id: Date.now() + Math.random(), result: r.result, by: from.name, ...(mine && r.tokenId === mine.id ? { tokenId: mine.id } : {}) };
+        setSharedRolls((list) => [...list, roll].slice(-3));
+        return;
+      }
+      if (m.type === 'initiative') {
+        const mine = assignedToken(latestScenario.current, from.name);
+        if (!mine || mine.id !== m.tokenId) return;
+        store.change((s) => playerInitiative(s, m.tokenId, m.total, m.text));
+        return;
+      }
       if (m.type !== 'move' || !Number.isFinite(m.x) || !Number.isFinite(m.y)) return;
       if (moveBlockReason(latestScenario.current, from.name, m.tokenId)) return;
       if (m.start) store.checkpoint();
@@ -224,7 +269,9 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
         const r = nextTurnReach(scenario, t, bounds, seen);
         if (r) ownReach = ownPlayerReach(scenario, r, visible, levels);
       }
-      out.set(p.uid, { type: 'you', tokenId: t.id, canMove: !why, ...(why ? { note: why } : {}), reach: ownReach });
+      const entry = scenario.combat?.order.find((e) => e.tokenId === t.id);
+      const initiative = entry && entry.value === null && !t.hidden ? { bonus: t.initBonus ?? 0 } : null;
+      out.set(p.uid, { type: 'you', tokenId: t.id, canMove: !why, ...(why ? { note: why } : {}), reach: ownReach, initiative });
     }
     return out;
   }, [remoteMode, room.players, scenario, visible, levels, bounds, playersReady]);
@@ -423,6 +470,8 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
       <div className={`stage${settingsOpen ? ' drawer-open' : ''}`}>
         <CombatCanvas
           image={image}
+          pings={pings}
+          onPing={split ? onDmPing : undefined}
           store={store}
           scenario={scenario}
           tool={tool}
@@ -519,6 +568,8 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
             <button className="mini x" aria-label="Dismiss" onClick={() => setReminder(null)}>×</button>
           </div>
         )}
+        {/* Rolls remote players showed everyone. */}
+        <RollCards rolls={sharedRolls.filter((r) => r.by).map((r) => toPlayerRoll(r, scenario.tokens))} />
         {diceOpen && (
           <DiceTray
             request={diceRequest}
@@ -619,6 +670,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
                 onNew: room.newGame,
                 onRetry: room.retry,
                 onLook: () => dmCamera.current && room.look(dmCamera.current),
+                onNewCode: room.newCode,
                 // Party members first in the list of tokens a player can be given.
                 tokens: [...scenario.tokens.filter(isParty), ...scenario.tokens.filter((t) => !isParty(t))].map((t) => ({ id: t.id, name: t.name })),
                 assignedTo: (name) => assignedToken(scenario, name)?.id ?? null,

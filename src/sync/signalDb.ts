@@ -34,7 +34,7 @@ export interface SignalDb {
 export class RoomError extends Error {
   constructor(
     message: string,
-    readonly code: 'not-set-up' | 'unreachable' | 'denied' | 'not-found' | 'ended',
+    readonly code: 'not-set-up' | 'unreachable' | 'denied' | 'not-found' | 'ended' | 'taken',
   ) {
     super(message);
   }

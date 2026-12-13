@@ -40,6 +40,8 @@ export interface SharedRoll {
   /** Token that rolled, if any. */
   tokenId?: string;
   result: RollResult;
+  /** Remote play: rolled by this player (their name) on their own screen. */
+  by?: string;
 }
 
 /** A shared roll as players see it. */
@@ -58,7 +60,7 @@ export interface PlayerRoll {
 /** What players may see of a shared roll. */
 export function toPlayerRoll(r: SharedRoll, tokens: Token[]): PlayerRoll {
   const t = r.tokenId ? tokens.find((x) => x.id === r.tokenId) : undefined;
-  const who = t && !t.hidden ? t.playerName?.trim() || t.name : 'DM';
+  const who = t && !t.hidden ? t.playerName?.trim() || t.name : r.by?.trim() || 'DM';
   const dice: PlayerRoll['dice'] = [];
   let mod = 0;
   for (const term of r.result.terms) {

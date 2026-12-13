@@ -606,3 +606,24 @@ header.top .drive-badge + .mode-pill { margin-left: 0; }
 .room label.check { font-size: 12px; }
 .players-note { position: absolute; left: 50%; bottom: max(56px, calc(env(safe-area-inset-bottom, 0px) + 56px)); transform: translateX(-50%); z-index: 4;
   padding: 7px 14px; border-radius: 999px; font-size: 14px; background: var(--glass-strong); border: 1px solid var(--line-strong); color: var(--fg); pointer-events: none; }
+button.linkish { background: none; border: none; padding: 0; color: var(--accent); text-decoration: underline; font-size: inherit; cursor: pointer; }
+button.linkish:hover { background: none; color: var(--fg); }
+.room-confirm { align-items: center; }
+.room-confirm .hint { flex: 1 1 100%; font-size: 12px; margin: 0; }
+
+/* Pings: press and hold on the map */
+.ping-layer { position: absolute; width: 0; height: 0; pointer-events: none; z-index: 2; }
+.ping { position: absolute; width: 0; height: 0; }
+.ping-dot { position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%; background: var(--ping); box-shadow: 0 0 0 2px #0008; }
+.ping-ring { position: absolute; left: -10px; top: -10px; width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--ping);
+  animation: ping-pulse 1s ease-out 3 both; }
+.ping-ring.second { animation-delay: .5s; }
+.ping-name { position: absolute; left: 12px; top: -26px; white-space: nowrap; font: 700 12px system-ui, sans-serif; color: #fff;
+  background: color-mix(in srgb, var(--ping) 75%, #000); padding: 2px 7px; border-radius: 999px; }
+@keyframes ping-pulse { from { transform: scale(.6); opacity: 1; } to { transform: scale(3.2); opacity: 0; } }
+:root.lite .ping-ring { animation: none; transform: scale(2); opacity: .8; }
+.players-init { position: absolute; left: 50%; bottom: max(14px, calc(env(safe-area-inset-bottom, 0px) + 14px)); transform: translateX(-50%); z-index: 4;
+  padding: 10px 18px; font-size: 15px; border-radius: 999px; box-shadow: 0 6px 24px #0008; }
+/* Remote players have more buttons at the top: the turn order goes under them. */
+.players-page.with-controls .turn-strip { top: 50px; max-width: calc(100% - 16px); }
+@media (max-width: 760px) { .players-page.with-controls .turn-strip { top: 92px; } }
