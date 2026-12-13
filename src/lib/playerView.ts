@@ -162,10 +162,7 @@ export function toPlayerScene(
   // Movement range of the creature whose turn it is: only when players can see it, and only over seen squares.
   let reach: MovementReach | undefined;
   if (ui.reach && players.showReach !== false && tokens.some((t) => t.id === ui.reach!.tokenId)) {
-    // The range players get treats only creatures they can see as obstacles, so it doesn't give hidden ones away.
-    const { playerCells, ...r } = ui.reach;
-    const cells = playerCells ?? r.cells;
-    reach = { ...r, cells: fog.enabled ? cells.filter((k) => revealed.has(k)) : cells };
+    reach = playerReach(ui.reach, fog.enabled, revealed);
   }
   // Light sources: a burning light is seen from afar (line of sight from a party member, within its sight range);
   // an unlit one only on a square players see. Without token vision, players see every light the fog doesn't hide.
@@ -196,4 +193,18 @@ export function toPlayerScene(
     ...(fog.enabled && fog.vision && ui.dim?.size ? { dimCells: [...ui.dim] } : {}),
     ...(lights?.length ? { lights } : {}),
   };
+}
+
+/** A range as players may see it: the copy that ignores creatures they can't see, and only over seen squares. */
+function playerReach(r: MovementReach, fogOn: boolean, revealed: Set<string>): MovementReach {
+  const { playerCells, ...rest } = r;
+  const cells = playerCells ?? rest.cells;
+  return { ...rest, cells: fogOn ? cells.filter((k) => revealed.has(k)) : cells };
+}
+
+/** Remote play: a player's own range (sent only to that player), trimmed like the shared one. Null if they can't see their token. */
+export function ownPlayerReach(s: Scenario, r: MovementReach, visible: Set<string> | null, levels: Map<string, LightLevel> | null): MovementReach | null {
+  if (!tokensPlayersSee(s, visible, levels).some((t) => t.id === r.tokenId)) return null;
+  const fog = effectiveFog(s.fog ?? NO_FOG, visible, levels);
+  return playerReach(r, fog.enabled, new Set(fog.revealed));
 }

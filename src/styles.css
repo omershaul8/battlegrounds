@@ -602,3 +602,7 @@ header.top .drive-badge + .mode-pill { margin-left: 0; }
 .join-card #join-code::placeholder { font-family: inherit; letter-spacing: normal; text-transform: none; }
 .join-card .error { color: #fca5a5; font-size: 13px; }
 .join-card button.primary { padding: 10px; font-size: 15px; }
+.room-player .room-token { flex: 0 1 auto; max-width: 45%; font-size: 12px; padding: 2px 4px; }
+.room label.check { font-size: 12px; }
+.players-note { position: absolute; left: 50%; bottom: max(56px, calc(env(safe-area-inset-bottom, 0px) + 56px)); transform: translateX(-50%); z-index: 4;
+  padding: 7px 14px; border-radius: 999px; font-size: 14px; background: var(--glass-strong); border: 1px solid var(--line-strong); color: var(--fg); pointer-events: none; }

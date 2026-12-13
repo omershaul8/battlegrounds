@@ -15,6 +15,13 @@ export interface RemoteInfo {
   onNew: () => void;
   onRetry: () => void;
   onLook: () => void;
+  /** Tokens a player can be given to move (party first). */
+  tokens: { id: string; name: string }[];
+  assignedTo: (playerName: string) => string | null;
+  onAssign: (playerName: string, tokenId: string | null) => void;
+  /** Players may drag their own token. */
+  playersMove: boolean;
+  onPlayersMove: (on: boolean) => void;
 }
 
 interface StripProps {
@@ -79,9 +86,19 @@ function RemoteRoom({ info }: { info: RemoteInfo }) {
             <span className="via" title={p.status === 'relay' ? 'Their network blocks direct links; updates go through the relay and may be slower.' : undefined}>
               {STATUS_LABEL[p.status]}
             </span>
+            <select className="room-token" aria-label={`Token ${p.name} moves`} value={info.assignedTo(p.name) ?? ''}
+              title="The token this player moves (remembered by their name)"
+              onChange={(e) => info.onAssign(p.name, e.target.value || null)}>
+              <option value="">No token</option>
+              {info.tokens.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
           </li>
         ))}
       </ul>
+      <label className="check" title="Players drag their own token; the usual movement rules apply. In combat, only on their own turn.">
+        <input id="players-move" type="checkbox" checked={info.playersMove} onChange={(e) => info.onPlayersMove(e.target.checked)} />
+        Players can move their tokens
+      </label>
       <div className="row">
         <button type="button" id="room-look" className="small" onClick={info.onLook} title="Players' screens move to what you're looking at now">
           Everyone look here

@@ -1,5 +1,6 @@
 import type { PlayerScene } from '../lib/playerView';
 import type { Camera } from '../types';
+import type { MovementReach } from '../lib/renderScene';
 
 /** Messages between the DM screen and players screens. */
 export type SyncMessage =
@@ -20,7 +21,14 @@ export type SyncMessage =
   /** The DM screen closed or left split-screen mode. `ended`: the DM ended a remote game for good. */
   | { type: 'dm-closed'; ended?: boolean }
   /** Remote play: "everyone look here" — players' screens pan there once. */
-  | { type: 'look'; camera: Camera };
+  | { type: 'look'; camera: Camera }
+  /**
+   * Remote play, DM → one player: the token they move (null = none yet), whether they may move it now (else `note`
+   * says why), and their own range when it isn't their turn (drawn fainter).
+   */
+  | { type: 'you'; tokenId: string | null; canMove: boolean; note?: string; reach?: MovementReach | null }
+  /** Remote play, player → DM: drag my token to this square. `start` begins a new move (one undo step for the DM). */
+  | { type: 'move'; tokenId: string; x: number; y: number; start?: boolean };
 
 /** How screens talk. Phase 1 uses a BroadcastChannel; remote play will add a network transport. */
 export interface Transport {

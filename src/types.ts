@@ -272,6 +272,10 @@ export interface PlayersSettings {
   showElevation?: boolean;
   /** Show the active creature's movement range on the players screen. Absent = true. */
   showReach?: boolean;
+  /** Remote play: which token each player moves, by player name (trimmed, lower case) → token id. */
+  assign?: Record<string, string>;
+  /** Remote play: players may drag their own token. Absent = true. */
+  playersMove?: boolean;
 }
 
 export const DEFAULT_PLAYERS: PlayersSettings = { followDm: true, shareRuler: true, shareTrails: true };

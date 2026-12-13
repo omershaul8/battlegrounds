@@ -152,4 +152,27 @@ describe('remote room', () => {
     await until(() => host.players().length === 1);
     host.close();
   });
+
+  it('sends to one player only, and passes a player\'s moves to the DM with who sent them', async () => {
+    const { host, join } = setup({ blocked: true });
+    await host.open();
+    const a = join('Ana', 'a', true);
+    const b = join('Bo', 'b', true);
+    await until(() => host.players().filter((p) => p.status === 'relay').length === 2);
+    host.sendTo('a', { type: 'you', tokenId: 'thalia', canMove: true });
+    await until(() => a.got.some((m) => m.type === 'you'));
+    await wait(300);
+    expect(b.got.some((m) => m.type === 'you')).toBe(false);
+    const moves: [string, string][] = [];
+    host.onPlayerMessage((m, from) => {
+      if (m.type === 'move') moves.push([from.name, `${m.x},${m.y}${m.start ? ' start' : ''}`]);
+    });
+    a.g.send({ type: 'move', tokenId: 'thalia', x: 3, y: 2, start: true });
+    for (let x = 4; x <= 9; x++) a.g.send({ type: 'move', tokenId: 'thalia', x, y: 2 });
+    await until(() => moves.some(([, w]) => w === '9,2'));
+    // The start always arrives; quick in-between squares may be skipped, the last one never is.
+    expect(moves[0]).toEqual(['Ana', '3,2 start']);
+    expect(moves[moves.length - 1]).toEqual(['Ana', '9,2']);
+    host.close();
+  });
 });

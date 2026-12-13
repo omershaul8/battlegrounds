@@ -8,12 +8,15 @@ import { setTokenElevation } from '../lib/scenario';
 import { newToken } from '../lib/scenario';
 import { exploreFog, visibility } from '../lib/vision';
 import { lightLevels, lightsEnteredBy } from '../lib/lighting';
-import { nextTurn, prevTurn, skipHidden } from '../lib/initiative';
+import { isParty, nextTurn, prevTurn, skipHidden } from '../lib/initiative';
 import InitiativePanel from '../components/combat/InitiativePanel';
 import { PlayersSettings, PlayersStrip } from '../components/combat/PlayersPanel';
 import SettingsDrawer, { type SettingsTab } from '../components/combat/SettingsDrawer';
 import { usePlayersBroadcast } from '../hooks/usePlayersBroadcast';
 import { useRemoteRoom } from '../hooks/useRemoteRoom';
+import { assignToken, assignedToken, dragTokenTo, moveBlockReason, nextTurnReach } from '../lib/playerMoves';
+import { ownPlayerReach } from '../lib/playerView';
+import type { SyncMessage } from '../sync/transport';
 import type { Mode } from '../lib/settings';
 import { BRUSH_SIZES, NO_FOG, mapCellBounds } from '../lib/fog';
 
@@ -185,6 +188,64 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   const [dmHover, setDmHover] = useState<string | null>(null);
   const focus = dmHover ?? (selection?.kind === 'token' ? selection.id : null);
   const { connected, unsupported, scene: playerScene, cameraMoved } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach, vis?.dim ?? null, levels, playersReady, sharedRolls, room.host);
+
+  // Remote players move their own token: at once, with the DM-drag rules (the DM doesn't approve anything). In combat
+  // only on their own turn (moveBlockReason).
+  const latestScenario = useRef(scenario);
+  latestScenario.current = scenario;
+  useEffect(() => {
+    const host = room.host;
+    if (!host) return;
+    return host.onPlayerMessage((m, from) => {
+      if (m.type !== 'move' || !Number.isFinite(m.x) || !Number.isFinite(m.y)) return;
+      if (moveBlockReason(latestScenario.current, from.name, m.tokenId)) return;
+      if (m.start) store.checkpoint();
+      const x = Math.round(m.x);
+      const y = Math.round(m.y);
+      store.update((s) => (moveBlockReason(s, from.name, m.tokenId) ? s : dragTokenTo(s, m.tokenId, x, y)));
+    });
+  }, [room.host, store]);
+
+  // What each remote player is told about their own token: which it is, whether they may move it now, and (when it
+  // isn't their turn) a fainter range of what a full turn can reach.
+  const youFor = useMemo(() => {
+    const out = new Map<string, Extract<SyncMessage, { type: 'you' }>>();
+    if (!remoteMode) return out;
+    const seen = scenario.creaturesBlock !== false ? tokensPlayersSee(scenario, visible, levels) : undefined;
+    for (const p of room.players) {
+      const t = assignedToken(scenario, p.name);
+      if (!t) {
+        out.set(p.uid, { type: 'you', tokenId: null, canMove: false });
+        continue;
+      }
+      const why = moveBlockReason(scenario, p.name, t.id);
+      let ownReach = null;
+      if (playersReady && scenario.combat?.turn !== t.id) {
+        const r = nextTurnReach(scenario, t, bounds, seen);
+        if (r) ownReach = ownPlayerReach(scenario, r, visible, levels);
+      }
+      out.set(p.uid, { type: 'you', tokenId: t.id, canMove: !why, ...(why ? { note: why } : {}), reach: ownReach });
+    }
+    return out;
+  }, [remoteMode, room.players, scenario, visible, levels, bounds, playersReady]);
+  const sentYou = useRef(new Map<string, string>());
+  useEffect(() => {
+    const host = room.host;
+    if (!host) return;
+    for (const p of room.players) {
+      // A player who is (re)connecting gets it again once linked.
+      if (p.status === 'connecting') {
+        sentYou.current.delete(p.uid);
+        continue;
+      }
+      const m = youFor.get(p.uid);
+      if (!m) continue;
+      const key = JSON.stringify(m);
+      if (sentYou.current.get(p.uid) === key) continue;
+      sentYou.current.set(p.uid, key);
+      host.sendTo(p.uid, m);
+    }
+  }, [youFor, room.host, room.players]);
 
   const onDmCamera = useCallback((c: Camera) => {
     dmCamera.current = c;
@@ -558,6 +619,12 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
                 onNew: room.newGame,
                 onRetry: room.retry,
                 onLook: () => dmCamera.current && room.look(dmCamera.current),
+                // Party members first in the list of tokens a player can be given.
+                tokens: [...scenario.tokens.filter(isParty), ...scenario.tokens.filter((t) => !isParty(t))].map((t) => ({ id: t.id, name: t.name })),
+                assignedTo: (name) => assignedToken(scenario, name)?.id ?? null,
+                onAssign: (name, id) => store.change((s) => assignToken(s, name, id)),
+                playersMove: scenario.players?.playersMove !== false,
+                onPlayersMove: (on) => store.change((s) => ({ ...s, players: { ...DEFAULT_PLAYERS, ...s.players, playersMove: on } })),
               } : null}
             />
           ) : null

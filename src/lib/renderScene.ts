@@ -40,6 +40,8 @@ export interface SceneData {
   lights?: MapLight[];
   /** Movement range of the creature whose turn it is: squares it can still reach and feet it has left. */
   reach?: MovementReach | null;
+  /** Remote player's screen: their own token's range when it isn't their turn (drawn fainter). */
+  ownReach?: MovementReach | null;
 }
 
 export interface MovementReach {
@@ -50,6 +52,8 @@ export interface MovementReach {
   speedFt: number;
   /** DM-only: the squares when only creatures the players can see count as obstacles (stripped before sending). */
   playerCells?: string[];
+  /** Drawn fainter: a remote player's own range while it isn't their turn (what they can do on their next turn). */
+  faint?: boolean;
 }
 
 export type SceneSelection = { kind: 'token'; id: string } | { kind: 'template'; id: string } | { kind: 'light'; id: string } | null;
@@ -610,8 +614,9 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
   if (opt.draft) drawTemplate(opt.draft, opt.draftCells ?? [], true);
 
   // Movement range of the creature whose turn it is: a green wash with an outline, under trails and tokens.
-  if (scene.reach?.cells.length) {
-    const set = new Set(scene.reach.cells);
+  // A remote player's own range off-turn is drawn the same way, fainter.
+  const drawReach = (r: MovementReach) => {
+    const set = new Set(r.cells);
     const fill = new Path2D();
     const edge = new Path2D();
     for (const k of set) {
@@ -631,14 +636,16 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
       side(0, -1, { x, y }, { x: x + 1, y });
     }
     ctx.save();
-    ctx.fillStyle = 'rgba(74, 222, 128, 0.16)';
+    ctx.fillStyle = r.faint ? 'rgba(74, 222, 128, 0.07)' : 'rgba(74, 222, 128, 0.16)';
     ctx.fill(fill);
-    ctx.strokeStyle = 'rgba(74, 222, 128, 0.9)';
+    ctx.strokeStyle = r.faint ? 'rgba(74, 222, 128, 0.45)' : 'rgba(74, 222, 128, 0.9)';
     ctx.lineWidth = 2;
-    ctx.setLineDash([6, 4]);
+    ctx.setLineDash(r.faint ? [3, 5] : [6, 4]);
     ctx.stroke(edge);
     ctx.restore();
-  }
+  };
+  if (scene.ownReach?.cells.length && scene.ownReach.tokenId !== scene.reach?.tokenId) drawReach(scene.ownReach);
+  if (scene.reach?.cells.length) drawReach(scene.reach);
 
   // Movement trails.
   for (const t of scene.tokens) {

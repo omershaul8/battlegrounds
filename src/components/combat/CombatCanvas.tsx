@@ -1,18 +1,18 @@
-import { combineDifficult, combineSteps, creatureRuleFor, trimToEndable } from '../../lib/creatures';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Camera, Cell, LightLevel, MapLight, Point, Ruler, Scenario, Template, Token, View, Wall } from '../../types';
 import { screenToImage, imageToScreen } from '../../lib/gridMath';
 import { cellAt, gridToImage, imageToGrid, snapAngle, snapHalf } from '../../lib/snap';
 import { cellsInTemplate, handlePoint } from '../../lib/templates';
-import { keepAbsoluteHeight, moveToken, tokenZAt, uid } from '../../lib/scenario';
+import { uid } from '../../lib/scenario';
 import { groundAt, paintElevation } from '../../lib/elevation';
-import { difficultAt, difficultCells } from '../../lib/areaEffects';
+import { difficultCells } from '../../lib/areaEffects';
+import { dragTokenTo } from '../../lib/playerMoves';
 import { presetById, specFromPreset } from '../../lib/lighting';
 import { HANDLE_R, cameraForView, drawScene, type MovementReach } from '../../lib/renderScene';
 import { drawTag } from '../../lib/draw';
 import { NO_FOG, brushCells, brushStroke, cellsInRect, paintFog } from '../../lib/fog';
 import { stepPath } from '../../lib/distance';
-import { snapWallPoint, stepRule, wallAt } from '../../lib/walls';
+import { snapWallPoint, wallAt } from '../../lib/walls';
 import { effectiveFog } from '../../lib/vision';
 import { useViewport } from '../../hooks/useViewport';
 import { useMapReady } from '../../hooks/useMapReady';
@@ -132,17 +132,6 @@ function drawTagAt(canvas: HTMLCanvasElement, text: string, x: number, y: number
   drawTag(canvas.getContext('2d')!, text, x, y, '700 12px system-ui, sans-serif');
 }
 
-/** Replace one token, returning the same scenario object when nothing changed. */
-function mapToken(s: Scenario, id: string, fn: (t: Token) => Token): Scenario {
-  let changed = false;
-  const tokens = s.tokens.map((t) => {
-    if (t.id !== id) return t;
-    const n = fn(t);
-    if (n !== t) changed = true;
-    return n;
-  });
-  return changed ? { ...s, tokens } : s;
-}
 
 function mapTemplate(s: Scenario, id: string, fn: (t: Template) => Template): Scenario {
   let changed = false;
@@ -609,20 +598,9 @@ export default function CombatCanvas(props: Props) {
       case 'token': {
         const x = Math.round(g.x - d.grab.x);
         const y = Math.round(g.y - d.grab.y);
-        store.update((s) =>
-          mapToken(s, d.id, (t) => {
-            // Walls and closed doors stop the token unless the DM turned that off; low walls can be climbed or flown over.
-            const zAt = s.elevation ? tokenZAt(s.elevation, t) : undefined;
-            // Other creatures block or slow it (see creatureRule) unless the DM turned that off.
-            const creatures = creatureRuleFor(s, t, zAt);
-            const rule = combineSteps(s.blockMovement !== false ? stepRule(s.walls, t, s.elevation, zAt) : undefined, creatures);
-            let moved = moveToken(t, x, y, s.diagonalLimit, rule, zAt, combineDifficult(difficultAt(difficult, t.size), creatures?.isDifficult));
-            // It can't stop in another creature's space (unless the DM allows it): it stays on the last free square.
-            if (creatures && !s.endInOccupied && moved !== t) moved = trimToEndable(moved, creatures.canEnd);
-            // Flying creatures keep their absolute height over terrain.
-            return zAt && moved !== t ? keepAbsoluteHeight(moved, zAt, s.elevation) : moved;
-          }),
-        );
+        // Walls and closed doors, other creatures, the diagonal limit, difficult terrain and heights (playerMoves.ts;
+        // remote players' moves use the same rules).
+        store.update((s) => dragTokenTo(s, d.id, x, y, difficult));
         break;
       }
       case 'tplMove': {

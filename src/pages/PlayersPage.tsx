@@ -16,6 +16,7 @@ import { perfOn, perfTime } from '../lib/perf';
 import { registerMapFile } from '../lib/draw';
 import RollCards from '../components/RollCards';
 import type { GuestStatus, RoomGuest } from '../sync/room';
+import type { SyncMessage } from '../sync/transport';
 import { formatRoomCode } from '../sync/roomCode';
 import { fakeRoom } from '../sync/connect';
 
@@ -32,15 +33,25 @@ interface CanvasProps {
   look?: { camera: Camera; n: number } | null;
   /** "Fit": the whole map as large as the screen allows (n changes each time it's pressed). */
   fitN?: number;
+  /** Remote: the player's own token (from the DM), which they may drag when `canMove`. */
+  own?: Extract<SyncMessage, { type: 'you' }> | null;
+  /** Remote: dragging their token to a square (`start` = a new move). */
+  onMove?: (tokenId: string, x: number, y: number, start: boolean) => void;
+  /** Remote: why they can't move right now ("Wait for your turn."). */
+  onNote?: (text: string) => void;
 }
 
-function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN = 0 }: CanvasProps) {
+function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN = 0, own, onMove, onNote }: CanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const local = useViewport(canvasRef, image);
   const mapReady = useMapReady();
   const images = useRef(new Map<string, HTMLImageElement>());
   const [imgTick, setImgTick] = useState(0);
   const drag = useRef<{ start: Point; view: View } | null>(null);
+  /** Dragging their own token: where it was grabbed, and the last square sent. */
+  const tokenDrag = useRef<{ id: string; grab: Point; last: Point | null } | null>(null);
+  /** Shown at once while dragging, until the DM's next picture (with the rules applied) arrives. */
+  const [dragPos, setDragPos] = useState<{ id: string; x: number; y: number } | null>(null);
   /** Token under a mouse on the players screen itself, if anyone uses one there. */
   const [hover, setHover] = useState<string | null>(null);
   const following = followDm && !!scene.camera;
@@ -58,6 +69,10 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
       }
     }
   }, [scene.tokens]);
+
+  useEffect(() => {
+    if (!tokenDrag.current) setDragPos(null);
+  }, [scene]);
 
   const { w, h } = local.size;
   const view = following ? viewForCamera(scene.camera, image, w, h) : local.view;
@@ -103,7 +118,8 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
   useEffect(() => {
     if (w === 0 || h === 0) return;
     const t0 = perfOn ? performance.now() : 0;
-    drawScene(canvasRef.current!, { ...scene, activeToken: scene.initiative?.active ?? null }, {
+    const tokens = dragPos ? scene.tokens.map((t) => (t.id === dragPos.id ? { ...t, x: dragPos.x, y: dragPos.y } : t)) : scene.tokens;
+    drawScene(canvasRef.current!, { ...scene, tokens, ownReach: own?.reach ?? null, activeToken: scene.initiative?.active ?? null }, {
       image,
       view,
       size: local.size,
@@ -115,14 +131,16 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
       hoverToken: hover ?? scene.focusToken ?? null,
     });
     if (perfOn) perfTime('players frame draw', performance.now() - t0);
-  }, [mapReady, scene, image, view.x, view.y, view.scale, w, h, tplCells, imgTick, hover]);
+  }, [mapReady, scene, image, view.x, view.y, view.scale, w, h, tplCells, imgTick, hover, dragPos, own?.reach]);
 
-  const tokenUnder = (clientX: number, clientY: number): string | null => {
+  const gridAt = (clientX: number, clientY: number): Point => {
     const r = canvasRef.current!.getBoundingClientRect();
     const ix = (clientX - r.left - view.x) / view.scale;
     const iy = (clientY - r.top - view.y) / view.scale;
-    const gx = (ix - scene.grid.offsetX) / scene.grid.cellSize;
-    const gy = (iy - scene.grid.offsetY) / scene.grid.cellSize;
+    return { x: (ix - scene.grid.offsetX) / scene.grid.cellSize, y: (iy - scene.grid.offsetY) / scene.grid.cellSize };
+  };
+  const tokenUnder = (clientX: number, clientY: number): string | null => {
+    const { x: gx, y: gy } = gridAt(clientX, clientY);
     for (let i = scene.tokens.length - 1; i >= 0; i--) {
       const t = scene.tokens[i];
       if (gx >= t.x && gx < t.x + t.size && gy >= t.y && gy < t.y + t.size) return t.id;
@@ -143,11 +161,22 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
     <canvas
       ref={canvasRef}
       data-testid="players-canvas"
-      style={{ cursor: following && !onUnfollow ? 'default' : 'grab' }}
+      style={{ cursor: following && !onUnfollow && !own?.canMove ? 'default' : 'grab' }}
       onWheelCapture={() => {
         takeOver();
       }}
       onPointerDown={(e) => {
+        // Their own token: drag it (it doesn't stop following the DM's view).
+        if (own?.tokenId && pointers.current.size === 0 && tokenUnder(e.clientX, e.clientY) === own.tokenId) {
+          if (own.canMove) {
+            const t = scene.tokens.find((o) => o.id === own.tokenId)!;
+            const g = gridAt(e.clientX, e.clientY);
+            (e.target as Element).setPointerCapture(e.pointerId);
+            tokenDrag.current = { id: t.id, grab: { x: g.x - t.x, y: g.y - t.y }, last: null };
+            return;
+          }
+          if (own.note) onNote?.(own.note);
+        }
         if (!takeOver()) return;
         (e.target as Element).setPointerCapture(e.pointerId);
         pointers.current.set(e.pointerId, toLocal(e));
@@ -161,6 +190,17 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
         }
       }}
       onPointerMove={(e) => {
+        const td = tokenDrag.current;
+        if (td) {
+          const g = gridAt(e.clientX, e.clientY);
+          const x = Math.round(g.x - td.grab.x);
+          const y = Math.round(g.y - td.grab.y);
+          if (td.last ? td.last.x === x && td.last.y === y : scene.tokens.some((o) => o.id === td.id && o.x === x && o.y === y)) return;
+          onMove?.(td.id, x, y, !td.last);
+          td.last = { x, y };
+          setDragPos({ id: td.id, x, y });
+          return;
+        }
         if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, toLocal(e));
         const p = pinch.current;
         if (p && pointers.current.size >= 2) {
@@ -177,11 +217,22 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
         local.panTo({ ...d.view, x: d.view.x + e.clientX - d.start.x, y: d.view.y + e.clientY - d.start.y });
       }}
       onPointerUp={(e) => {
+        if (tokenDrag.current) {
+          // Keep showing it where it was dropped until the DM's picture comes back (or briefly, if nothing changed).
+          tokenDrag.current = null;
+          setTimeout(() => setDragPos(null), 1500);
+          return;
+        }
         pointers.current.delete(e.pointerId);
         pinch.current = null;
         drag.current = null;
       }}
       onPointerCancel={(e) => {
+        if (tokenDrag.current) {
+          tokenDrag.current = null;
+          setTimeout(() => setDragPos(null), 1500);
+          return;
+        }
         pointers.current.delete(e.pointerId);
         pinch.current = null;
         drag.current = null;
@@ -224,6 +275,13 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
   const [followDm, setFollowDm] = useState(true);
   const [look, setLook] = useState<{ camera: Camera; n: number } | null>(null);
   const [fitN, setFitN] = useState(0);
+  const [you, setYou] = useState<Extract<SyncMessage, { type: 'you' }> | null>(null);
+  const [note, setNote] = useState<{ text: string; n: number } | null>(null);
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), 2500);
+    return () => clearTimeout(t);
+  }, [note]);
   const [relaySince, setRelaySince] = useState(0);
   const [relayOpen, setRelayOpen] = useState(false);
   const [, setNow] = useState(0);
@@ -274,6 +332,10 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
       }
       if (m.type === 'standby') {
         setStatus('standby');
+        return;
+      }
+      if (m.type === 'you') {
+        setYou(m);
         return;
       }
       if (m.type === 'look') {
@@ -346,7 +408,10 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
       {perfOn && <PerfOverlay />}
       {ready && (
         <PlayersCanvas image={image} scene={scene} followDm={remote ? followDm : true}
-          onUnfollow={remote ? () => setFollowDm(false) : undefined} look={remote ? look : null} fitN={fitN} />
+          onUnfollow={remote ? () => setFollowDm(false) : undefined} look={remote ? look : null} fitN={fitN}
+          own={remote ? you : null}
+          onMove={(tokenId, x, y, start) => guest?.send({ type: 'move', tokenId, x, y, ...(start ? { start } : {}) })}
+          onNote={(text) => setNote((n) => ({ text, n: (n?.n ?? 0) + 1 }))} />
       )}
       {!ready && (
         remoteNote ? (
@@ -369,10 +434,11 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
       {ready && status === 'live' && (
         remote && guestStatus === 'reconnecting'
           ? <span className="players-badge lost" role="status">Reconnecting…</span>
-          : <span className="players-badge">{remote ? guest!.name : 'Players view'}</span>
+          : <span className="players-badge">{remote ? [guest!.name, scene.tokens.find((t) => t.id === you?.tokenId)?.name].filter(Boolean).join(' · ') : 'Players view'}</span>
       )}
       {ready && scene.initiative && scene.initiative.entries.length > 0 && <TurnStrip initiative={scene.initiative} />}
       {ready && <RollCards rolls={scene.rolls} />}
+      {note && <div className="players-note" role="status" key={note.n}>{note.text}</div>}
       {showRelay && (
         <button type="button" id="relay-chip" className={`relay-chip${relayOpen ? ' open' : ''}`} aria-expanded={relayOpen}
           onClick={() => setRelayOpen((o) => !o)}

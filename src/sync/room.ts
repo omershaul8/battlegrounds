@@ -80,6 +80,9 @@ export class Outbox {
       if (m.type === 'scene') this.queue = this.queue.filter((q) => q instanceof Promise || (q.type !== 'scene' && q.type !== 'camera'));
       else if (m.type === 'camera') this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'camera');
       else if (m.type === 'heartbeat' && this.queue.some((q) => !(q instanceof Promise) && q.type === 'heartbeat')) return;
+      else if (m.type === 'you') this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'you');
+      // A drag sends a square at a time; only the latest one still waiting matters (not the one that starts it).
+      else if (m.type === 'move' && !m.start) this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'move' || !!q.start);
     }
     this.queue.push(m);
     void this.pump();
@@ -104,7 +107,7 @@ export class Outbox {
           continue;
         }
         const head = this.queue[0];
-        const paced = !(head instanceof Promise) && (head.type === 'scene' || head.type === 'camera');
+        const paced = !(head instanceof Promise) && (head.type === 'scene' || head.type === 'camera' || (head.type === 'move' && !head.start));
         if (paced && this.gapMs) {
           const left = this.lastPaced + this.gapMs - Date.now();
           if (left > 0) {
@@ -167,6 +170,7 @@ export class RoomHost implements Transport {
   code: string;
   private peers = new Map<string, Peer>();
   private subs = new Set<(m: SyncMessage) => void>();
+  private playerSubs = new Set<(m: SyncMessage, from: RoomPlayer) => void>();
   private peerSubs = new Set<(p: RoomPlayer[]) => void>();
   private offs: (() => void)[] = [];
   private state: { standby: boolean; map: Promise<SyncMessage> | null; scene: Extract<SyncMessage, { type: 'scene' }> | null } = {
@@ -295,7 +299,11 @@ export class RoomHost implements Transport {
     readPipe(pipe, (m) => {
       peer.lastHeard = Date.now();
       if (m.type === 'bye') this.drop(peer.uid);
-      else if (m.type !== 'hello') this.subs.forEach((f) => f(m));
+      else if (m.type !== 'hello') {
+        this.subs.forEach((f) => f(m));
+        const from = { uid: peer.uid, name: peer.name, status: peer.status };
+        this.playerSubs.forEach((f) => f(m, from));
+      }
     });
     pipe.onClose(() => {
       if (this.peers.get(peer.uid) === peer && peer.pipe === pipe) this.drop(peer.uid, true, false);
@@ -337,6 +345,17 @@ export class RoomHost implements Transport {
 
   players(): RoomPlayer[] {
     return [...this.peers.values()].map((p) => ({ uid: p.uid, name: p.name, status: p.status }));
+  }
+
+  /** Messages from players (e.g. moving their token), with who sent them. */
+  onPlayerMessage(fn: (m: SyncMessage, from: RoomPlayer) => void): () => void {
+    this.playerSubs.add(fn);
+    return () => this.playerSubs.delete(fn);
+  }
+
+  /** Sends to one player only (e.g. which token is theirs). */
+  sendTo(uid: string, m: SyncMessage): void {
+    if (!this.closed) this.peers.get(uid)?.out?.send(m);
   }
 
   onPlayers(fn: (p: RoomPlayer[]) => void): () => void {
@@ -578,7 +597,7 @@ export class RoomGuest implements Transport {
 
   private attach(pipe: Pipe, status: 'direct' | 'relay'): void {
     this.pipe = pipe;
-    this.out = new Outbox(pipe);
+    this.out = new Outbox(pipe, status === 'relay' ? RELAY_GAP_MS : 0);
     this.lastHeard = Date.now();
     readPipe(pipe, (m) => {
       this.lastHeard = Date.now();
