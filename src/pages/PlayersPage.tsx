@@ -204,7 +204,12 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
     <canvas
       ref={canvasRef}
       data-testid="players-canvas"
-      style={{ cursor: measure ? 'crosshair' : following && !onUnfollow && !own?.canMove ? 'default' : 'grab' }}
+      style={{
+        cursor: measure ? 'crosshair'
+          // Over their own token (or dragging it) when they may move it.
+          : own?.canMove && own.tokenId && (hover === own.tokenId || dragPos?.id === own.tokenId) ? 'move'
+          : following && !onUnfollow && !own?.canMove ? 'default' : 'grab',
+      }}
       onWheelCapture={() => {
         takeOver();
       }}
