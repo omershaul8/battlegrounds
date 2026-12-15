@@ -3,7 +3,7 @@ import { formatRoomCode, newRoomCode, parseRoomCode } from './roomCode';
 import { Decoder, encode, mapToFrames } from './wire';
 import { fakeServer } from './fakeDb';
 import { fakeRtc } from './rtc';
-import { MAX_PLAYERS, RoomGuest, RoomHost, type GuestStatus } from './room';
+import { MAX_PLAYERS, RoomGuest, RoomHost, type GuestStatus, type RoomEvent } from './room';
 import type { SyncMessage } from './transport';
 import type { PlayerScene } from '../lib/playerView';
 
@@ -185,5 +185,82 @@ describe('remote room', () => {
     first.close();
     await wait(400);
     expect(await new RoomHost(server.client('dm-c'), rtc, 'WXYZK7QM', undefined, true).open()).toBe('WXYZK7QM');
+  });
+
+  it('tells the DM who joins, leaves, loses the link and comes back', async () => {
+    const { host, join } = setup({ blocked: true });
+    await host.open();
+    const events: string[] = [];
+    host.onPlayerEvent((e: RoomEvent) => events.push(`${e.player.name} ${e.kind}`));
+    const a = join('Ana', 'a', true);
+    const b = join('Bo', 'b', true);
+    await until(() => events.length === 2);
+    expect(events.sort()).toEqual(['Ana joined', 'Bo joined']);
+    b.g.close();
+    await until(() => events.includes('Bo left'));
+    // Ana's link drops (her entry leaves the database), then she links again.
+    a.db.goOffline();
+    await until(() => events.includes('Ana lost'));
+    a.db.goOnline();
+    await until(() => events.includes('Ana back'));
+    host.close();
+  });
+
+  it('removes a player: they are told, not reconnected, and may join again', async () => {
+    const { host, join } = setup({ blocked: true });
+    await host.open();
+    host.send({ type: 'map', mapId: 'm1', blob: new Blob([new Uint8Array([1])], { type: 'image/png' }) });
+    host.send(scene(1));
+    const events: string[] = [];
+    host.onPlayerEvent((e) => events.push(`${e.player.name} ${e.kind}`));
+    const a = join('Wrong name', 'a', true);
+    await until(() => host.players().length === 1 && host.players()[0].status === 'relay');
+    host.remove('a');
+    await until(() => a.g.status === 'removed');
+    expect(host.players()).toHaveLength(0);
+    await wait(400);
+    expect(a.g.status).toBe('removed');
+    expect(host.players()).toHaveLength(0);
+    a.g.close();
+    const again = join('Ana', 'a', true);
+    await until(() => host.players().length === 1 && again.g.status === 'relay');
+    expect(host.players()[0].name).toBe('Ana');
+    expect(events.filter((e) => e.endsWith('joined'))).toEqual(['Wrong name joined', 'Ana joined']);
+    host.close();
+  });
+
+  it('sends a player their own scene, keeps it for when they reconnect, and moves its camera', async () => {
+    const { server, rtc, join } = setup({ blocked: true });
+    const dmDb = server.client('dm3');
+    const host = new RoomHost(dmDb, rtc);
+    await host.open();
+    host.send({ type: 'map', mapId: 'm1', blob: new Blob([new Uint8Array([1])], { type: 'image/png' }) });
+    host.send(scene(1));
+    const a = join('Ana', 'a', true, host.code);
+    const b = join('Bo', 'b', true, host.code);
+    await until(() => host.players().filter((p) => p.status === 'relay').length === 2);
+    const n = (got: SyncMessage[]) => got.filter((m) => m.type === 'scene').map((m) => (m as unknown as { scene: { n: number } }).scene.n);
+    await until(() => n(a.got).includes(1) && n(b.got).includes(1));
+    host.sendScene('a', scene(100) as Extract<SyncMessage, { type: 'scene' }>);
+    await until(() => n(a.got).includes(100));
+    host.send(scene(2)); // for everyone else
+    await until(() => n(b.got).includes(2));
+    await wait(300);
+    expect(n(a.got)).not.toContain(2);
+    expect(n(b.got)).not.toContain(100);
+    host.send({ type: 'camera', camera: { cx: 1, cy: 2, w: 3, h: 4 } });
+    // Ana drops and comes back: she gets her own scene again, with the camera.
+    a.got.length = 0;
+    a.db.goOffline();
+    await until(() => host.players().length === 1);
+    a.db.goOnline();
+    await until(() => a.got.some((m) => m.type === 'scene'));
+    const sc = a.got.find((m) => m.type === 'scene') as unknown as { scene: { n: number; camera: unknown } };
+    expect(sc.scene.n).toBe(100);
+    expect(sc.scene.camera).toEqual({ cx: 1, cy: 2, w: 3, h: 4 });
+    // Back to the shared scene.
+    host.sendScene('a', null);
+    await until(() => n(a.got).includes(2));
+    host.close();
   });
 });

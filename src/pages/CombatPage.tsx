@@ -1,8 +1,7 @@
 import { perfCount } from '../lib/perf';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CombatCanvas, { type CombatApi, type FogMode, type LightMode, type MeasureMode, type PaintLight, type Ruler, type Selection, type TemplateDraft, type Tool, type WallMode } from '../components/combat/CombatCanvas';
-import { groundAt, heightDiffLabel, straightLineFt, tokenDistanceFt, tokenGap, tokenZ } from '../lib/elevation';
-import { pathDistanceFt, stepPathLimited } from '../lib/distance';
+import { heightDiffLabel, straightLineFt, tokenDistanceFt, tokenGap, tokenZ } from '../lib/elevation';
 import { coverFromWalls, COVER_LABEL } from '../lib/cover';
 import { setTokenElevation } from '../lib/scenario';
 import { newToken } from '../lib/scenario';
@@ -15,7 +14,10 @@ import SettingsDrawer, { type SettingsTab } from '../components/combat/SettingsD
 import { usePlayersBroadcast } from '../hooks/usePlayersBroadcast';
 import { useRemoteRoom } from '../hooks/useRemoteRoom';
 import { assignToken, assignedToken, dragTokenTo, moveBlockReason, nextTurnReach } from '../lib/playerMoves';
-import { ownPlayerReach } from '../lib/playerView';
+import { ownPlayerReach, type SharedRuler } from '../lib/playerView';
+import { exploreFogBy, privateViewsOn, tokenSight, viewerFor, type Viewer } from '../lib/privateView';
+import { squareRuler } from '../lib/rulerLabel';
+import RoomNotices, { type RoomNotice } from '../components/combat/RoomNotices';
 import type { SyncMessage } from '../sync/transport';
 import { PING_MS, type Ping } from '../components/PingLayer';
 import type { Mode } from '../lib/settings';
@@ -30,7 +32,7 @@ import ToolBar from '../components/combat/ToolBar';
 import DiceTray from '../components/combat/DiceTray';
 import type { ScenarioStore } from '../hooks/useScenario';
 import { DEFAULT_PLAYERS, type Camera, type Scenario, type Template } from '../types';
-import { areasAt, difficultCells } from '../lib/areaEffects';
+import { areasAt } from '../lib/areaEffects';
 import { effectiveSpeed, movedFt, reachableCells, reachFootprint } from '../lib/reach';
 import type { MovementReach } from '../lib/renderScene';
 import { toPlayerRoll, tokensPlayersSee, type SharedRoll } from '../lib/playerView';
@@ -134,17 +136,8 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
       const cover = ruler.to && scenario.walls?.length ? COVER_LABEL[coverFromWalls(a, b, scenario.walls, elev)] : undefined;
       return { ...ruler, label, ...(cover ? { cover } : {}) };
     }
-    const difficult = difficultCells(scenario.templates);
-    if (!elev && !difficult.size) return ruler;
     // Walking the route on foot: ground height changes are climbed; difficult terrain costs double.
-    const route = [ruler.a, ...stepPathLimited(ruler.a, ruler.b, scenario.diagonalLimit)].map((c, i, all) => {
-      const z = groundAt(elev, c);
-      const climb = i > 0 ? Math.abs(z - groundAt(elev, all[i - 1])) : 0;
-      return { ...c, z, ...(climb ? { climb } : {}), ...(i > 0 && difficult.has(`${c.x},${c.y}`) ? { difficult: true } : {}) };
-    });
-    const ft = pathDistanceFt(route, scenario.rulerRule, { climbing: scenario.climbCost !== false });
-    const diff = elev ? heightDiffLabel(groundAt(elev, ruler.a), groundAt(elev, ruler.b)) : '';
-    return { ...ruler, label: diff ? `${ft} ft (${diff})` : `${ft} ft` };
+    return squareRuler(ruler, scenario);
   }, [ruler, scenario.tokens, scenario.elevation, scenario.walls, scenario.rulerRule, scenario.diagonalLimit, scenario.climbCost, scenario.templates]);
 
   // Token vision: what the party sees right now, and everything it has seen so far.
@@ -172,6 +165,38 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     });
   }, [visible, store]);
 
+  // Private views (remote play): each player sees what their own token sees and remembers what it has seen.
+  const privateOn = privateViewsOn(scenario, remoteMode);
+  const sights = useMemo(() => {
+    const out = new Map<string, ReturnType<typeof tokenSight>>();
+    if (!privateOn) return out;
+    for (const p of room.players) {
+      const t = assignedToken(scenario, p.name);
+      if (t && !out.has(t.id)) out.set(t.id, tokenSight(scenario, t, bounds, levels));
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [privateOn, room.players, scenario.tokens, scenario.walls, scenario.elevation, scenario.lights, scenario.players?.assign, levels, bounds]);
+  useEffect(() => {
+    if (!sights.size) return;
+    const seen = new Map([...sights].map(([id, v]) => [id, v.visible]));
+    store.update((s) => {
+      const f = s.fog ?? NO_FOG;
+      const next = exploreFogBy(f, seen);
+      return next === f ? s : { ...s, fog: next };
+    });
+  }, [sights, store]);
+  const viewers = useMemo(() => {
+    if (!privateOn) return null;
+    const m = new Map<string, Viewer>();
+    for (const p of room.players) {
+      const t = assignedToken(scenario, p.name);
+      m.set(p.uid, viewerFor(scenario, t?.id ?? null, t ? sights.get(t.id) ?? null : null));
+    }
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [privateOn, room.players, sights, scenario.fog?.exploredBy, scenario.players]);
+
   // Movement range of the creature whose turn it is, when it has a speed: what it can still reach this turn.
   const reach = useMemo<MovementReach | null>(() => {
     const id = scenario.combat?.turn;
@@ -192,10 +217,66 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scenario.combat?.turn, scenario.tokens, scenario.templates, scenario.walls, scenario.elevation, scenario.rulerRule, scenario.diagonalLimit, scenario.climbCost, scenario.blockMovement, scenario.creaturesBlock, scenario.creatureRules, scenario.endInOccupied, scenario.fog, bounds, split, visible, levels]);
 
+  // With private views, the active creature's range as each player may see it: creatures that player can't see
+  // must not bend it.
+  const reachFor = useMemo(() => {
+    if (!viewers || !reach) return null;
+    const out = new Map<string, MovementReach | null>();
+    const t = scenario.tokens.find((x) => x.id === reach.tokenId);
+    const speed = t ? effectiveSpeed(t, scenario.templates) : null;
+    const byKey = new Map<string, MovementReach>();
+    for (const [uid, v] of viewers) {
+      if (!t || speed === null || scenario.creaturesBlock === false) {
+        out.set(uid, reach);
+        continue;
+      }
+      const seen = tokensPlayersSee(scenario, null, levels, v);
+      const hiddenOnes = scenario.tokens.filter((o) => o.id !== t.id && !seen.includes(o));
+      if (!hiddenOnes.length) {
+        out.set(uid, { ...reach, playerCells: undefined });
+        continue;
+      }
+      const key = hiddenOnes.map((o) => o.id).join(',');
+      let r = byKey.get(key);
+      if (!r) {
+        r = { ...reach, playerCells: [...reachFootprint(reachableCells(scenario, t, speed - reach.movedFt, bounds, seen), t.size)] };
+        byKey.set(key, r);
+      }
+      out.set(uid, r);
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewers, reach, levels, bounds]);
+
+  // Players' measurements shown to everyone (remote play), by player uid; the DM can hide them all.
+  const playerRulersOn = remoteMode && scenario.players?.playerRulers !== false;
+  const [playerRulers, setPlayerRulers] = useState<Map<string, SharedRuler>>(() => new Map());
+  const dropRuler = useCallback((uid: string) => setPlayerRulers((m) => {
+    if (!m.has(uid)) return m;
+    const n = new Map(m);
+    n.delete(uid);
+    return n;
+  }), []);
+  const shownPlayerRulers = useMemo(() => (playerRulersOn ? [...playerRulers.values()] : []), [playerRulersOn, playerRulers]);
+
+  // Players joining and leaving: small notices over the map.
+  const [notices, setNotices] = useState<RoomNotice[]>([]);
+  useEffect(() => {
+    const host = room.host;
+    if (!host) return;
+    return host.onPlayerEvent((e) => {
+      if (e.kind === 'left' || e.kind === 'lost') dropRuler(e.player.uid);
+      const noToken = e.kind === 'joined' && !assignedToken(latestScenario.current, e.player.name);
+      const n: RoomNotice = { id: Date.now() + Math.random(), kind: e.kind, name: e.player.name, ...(noToken ? { noToken } : {}) };
+      setNotices((l) => [...l, n].slice(-3));
+      setTimeout(() => setNotices((l) => l.filter((x) => x !== n)), 5000);
+    });
+  }, [room.host, dropRuler]);
+
   // The conditions popup follows what the DM is pointing at, or else the selected token.
   const [dmHover, setDmHover] = useState<string | null>(null);
   const focus = dmHover ?? (selection?.kind === 'token' ? selection.id : null);
-  const { connected, unsupported, scene: playerScene, cameraMoved, send: sendPlayers } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach, vis?.dim ?? null, levels, playersReady, sharedRolls, room.host);
+  const { connected, unsupported, scene: playerScene, cameraMoved, send: sendPlayers } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach, vis?.dim ?? null, levels, playersReady, sharedRolls, room.host, { viewers, reachFor, rulers: shownPlayerRulers });
 
   // Pings: press and hold on the map (the DM here, players on their screens). Everyone sees them for a few seconds.
   const [pings, setPings] = useState<Ping[]>([]);
@@ -217,6 +298,8 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   latestScenario.current = scenario;
   const pingRef = useRef(pingFrom);
   pingRef.current = pingFrom;
+  const rulersOnRef = useRef(playerRulersOn);
+  rulersOnRef.current = playerRulersOn;
   useEffect(() => {
     const host = room.host;
     if (!host) return;
@@ -236,6 +319,19 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
         setSharedRolls((list) => [...list, roll].slice(-3));
         return;
       }
+      if (m.type === 'ruler') {
+        const r = m.ruler;
+        const ok = (c: unknown) => !!c && Number.isFinite((c as { x: number }).x) && Number.isFinite((c as { y: number }).y);
+        if (!r || !rulersOnRef.current || !ok(r.a) || !ok(r.b)) {
+          dropRuler(from.uid);
+          return;
+        }
+        const t = assignedToken(latestScenario.current, from.name);
+        const label = typeof r.label === 'string' ? r.label.slice(0, 40) : undefined;
+        const ruler = { a: { x: Math.round(r.a.x), y: Math.round(r.a.y) }, b: { x: Math.round(r.b.x), y: Math.round(r.b.y) }, ...(label ? { label } : {}) };
+        setPlayerRulers((map) => new Map(map).set(from.uid, { by: from.name, color: t && !t.hidden ? t.color : '#2dd4bf', ruler }));
+        return;
+      }
       if (m.type === 'initiative') {
         const mine = assignedToken(latestScenario.current, from.name);
         if (!mine || mine.id !== m.tokenId) return;
@@ -249,32 +345,35 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
       const y = Math.round(m.y);
       store.update((s) => (moveBlockReason(s, from.name, m.tokenId) ? s : dragTokenTo(s, m.tokenId, x, y)));
     });
-  }, [room.host, store]);
+  }, [room.host, store, dropRuler]);
 
   // What each remote player is told about their own token: which it is, whether they may move it now, and (when it
   // isn't their turn) a fainter range of what a full turn can reach.
   const youFor = useMemo(() => {
     const out = new Map<string, Extract<SyncMessage, { type: 'you' }>>();
     if (!remoteMode) return out;
-    const seen = scenario.creaturesBlock !== false ? tokensPlayersSee(scenario, visible, levels) : undefined;
+    const partySeen = scenario.creaturesBlock !== false ? tokensPlayersSee(scenario, visible, levels) : undefined;
+    const rulers = scenario.players?.playerRulers !== false ? {} : { shareRuler: false };
     for (const p of room.players) {
       const t = assignedToken(scenario, p.name);
       if (!t) {
-        out.set(p.uid, { type: 'you', tokenId: null, canMove: false });
+        out.set(p.uid, { type: 'you', tokenId: null, canMove: false, ...rulers });
         continue;
       }
+      const viewer = viewers?.get(p.uid) ?? null;
+      const seen = viewer && partySeen ? tokensPlayersSee(scenario, null, levels, viewer) : partySeen;
       const why = moveBlockReason(scenario, p.name, t.id);
       let ownReach = null;
       if (playersReady && scenario.combat?.turn !== t.id) {
         const r = nextTurnReach(scenario, t, bounds, seen);
-        if (r) ownReach = ownPlayerReach(scenario, r, visible, levels);
+        if (r) ownReach = ownPlayerReach(scenario, r, visible, levels, viewer);
       }
       const entry = scenario.combat?.order.find((e) => e.tokenId === t.id);
       const initiative = entry && entry.value === null && !t.hidden ? { bonus: t.initBonus ?? 0 } : null;
-      out.set(p.uid, { type: 'you', tokenId: t.id, canMove: !why, ...(why ? { note: why } : {}), reach: ownReach, initiative });
+      out.set(p.uid, { type: 'you', tokenId: t.id, canMove: !why, ...(why ? { note: why } : {}), reach: ownReach, initiative, ...rulers });
     }
     return out;
-  }, [remoteMode, room.players, scenario, visible, levels, bounds, playersReady]);
+  }, [remoteMode, room.players, scenario, visible, levels, bounds, playersReady, viewers]);
   const sentYou = useRef(new Map<string, string>());
   useEffect(() => {
     const host = room.host;
@@ -485,6 +584,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           }}
           ruler={shownRuler}
           onRuler={setRuler}
+          extraRulers={shownPlayerRulers}
           wallHeight={wallHeight}
           measureMode={measureMode}
           elevHeight={elevHeight}
@@ -568,6 +668,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
             <button className="mini x" aria-label="Dismiss" onClick={() => setReminder(null)}>×</button>
           </div>
         )}
+        {remoteMode && <RoomNotices notices={notices} />}
         {/* Rolls remote players showed everyone. */}
         <RollCards rolls={sharedRolls.filter((r) => r.by).map((r) => toPlayerRoll(r, scenario.tokens))} />
         {diceOpen && (
@@ -589,7 +690,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
             tab={settingsTab}
             onTab={setSettingsTab}
             onClose={() => setSettingsOpen(false)}
-            playersSettings={split ? <PlayersSettings scenario={scenario} store={store} image={image} /> : undefined}
+            playersSettings={split ? <PlayersSettings scenario={scenario} store={store} image={image} remote={remoteMode} /> : undefined}
             onExport={onExport}
             onCopy={onCopy}
             onImport={onImport}
@@ -677,6 +778,10 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
                 onAssign: (name, id) => store.change((s) => assignToken(s, name, id)),
                 playersMove: scenario.players?.playersMove !== false,
                 onPlayersMove: (on) => store.change((s) => ({ ...s, players: { ...DEFAULT_PLAYERS, ...s.players, playersMove: on } })),
+                onRemove: (uid) => {
+                  room.host?.remove(uid);
+                  dropRuler(uid);
+                },
               } : null}
             />
           ) : null

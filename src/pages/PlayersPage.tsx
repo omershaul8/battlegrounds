@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Camera, Point, View } from '../types';
+import type { Camera, Point, Ruler, View } from '../types';
 import type { PlayerScene } from '../lib/playerView';
+import { squareRuler } from '../lib/rulerLabel';
 import { cellsInTemplate } from '../lib/templates';
 import { drawScene, viewForCamera } from '../lib/renderScene';
 import { fitView } from '../lib/gridMath';
@@ -45,15 +46,26 @@ interface CanvasProps {
   /** Pings to show, and (remote) where this player pings by pressing and holding. */
   pings?: Ping[];
   onPing?: (x: number, y: number) => void;
+  /** Remote: the Measure tool is on (a drag measures instead of moving the map). */
+  measure?: boolean;
+  /** Remote: this player's own measurement (drawn in their colour). */
+  myRuler?: Ruler | null;
+  myColor?: string;
+  /** Remote: measuring (`done` when the finger or button is released). */
+  onRuler?: (r: Ruler, done: boolean) => void;
+  /** Remote: this player's name (their own shared measurement isn't drawn twice). */
+  myName?: string;
 }
 
-function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN = 0, own, onMove, onNote, pings = [], onPing }: CanvasProps) {
+function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN = 0, own, onMove, onNote, pings = [], onPing, measure = false, myRuler = null, myColor = '#2dd4bf', onRuler, myName }: CanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const local = useViewport(canvasRef, image);
   const mapReady = useMapReady();
   const images = useRef(new Map<string, HTMLImageElement>());
   const [imgTick, setImgTick] = useState(0);
   const drag = useRef<{ start: Point; view: View } | null>(null);
+  /** Measuring: the square it started on. */
+  const rulerDrag = useRef<{ a: Point; b: Point } | null>(null);
   /** Dragging their own token: where it was grabbed, and the last square sent. */
   const tokenDrag = useRef<{ id: string; grab: Point; last: Point | null } | null>(null);
   /** Shown at once while dragging, until the DM's next picture (with the rules applied) arrives. */
@@ -125,7 +137,12 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
     if (w === 0 || h === 0) return;
     const t0 = perfOn ? performance.now() : 0;
     const tokens = dragPos ? scene.tokens.map((t) => (t.id === dragPos.id ? { ...t, x: dragPos.x, y: dragPos.y } : t)) : scene.tokens;
-    drawScene(canvasRef.current!, { ...scene, tokens, ownReach: own?.reach ?? null, activeToken: scene.initiative?.active ?? null }, {
+    // Other players' shown measurements, then this player's own (labelled with what this screen knows).
+    const extraRulers = [
+      ...(scene.rulers ?? []).filter((r) => r.by !== myName),
+      ...(myRuler ? [{ by: 'You', color: myColor, ruler: squareRuler(myRuler, scene) }] : []),
+    ];
+    drawScene(canvasRef.current!, { ...scene, tokens, extraRulers, ownReach: own?.reach ?? null, activeToken: scene.initiative?.active ?? null }, {
       image,
       view,
       size: local.size,
@@ -137,7 +154,7 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
       hoverToken: hover ?? scene.focusToken ?? null,
     });
     if (perfOn) perfTime('players frame draw', performance.now() - t0);
-  }, [mapReady, scene, image, view.x, view.y, view.scale, w, h, tplCells, imgTick, hover, dragPos, own?.reach]);
+  }, [mapReady, scene, image, view.x, view.y, view.scale, w, h, tplCells, imgTick, hover, dragPos, own?.reach, myRuler, myColor, myName]);
 
   // Press and hold: ping that spot (cancels the press's drag).
   const pingRef = useRef({ onPing, gridAt: (_x: number, _y: number): Point => ({ x: 0, y: 0 }) });
@@ -148,6 +165,7 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
         if (!op) return;
         tokenDrag.current = null;
         drag.current = null;
+        rulerDrag.current = null;
         setDragPos(null);
         const g = ga(cx, cy);
         op(g.x, g.y);
@@ -186,13 +204,23 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
     <canvas
       ref={canvasRef}
       data-testid="players-canvas"
-      style={{ cursor: following && !onUnfollow && !own?.canMove ? 'default' : 'grab' }}
+      style={{ cursor: measure ? 'crosshair' : following && !onUnfollow && !own?.canMove ? 'default' : 'grab' }}
       onWheelCapture={() => {
         takeOver();
       }}
       onPointerDown={(e) => {
         if (onPing && pointers.current.size === 0 && !tokenDrag.current) hold.down(e);
         else hold.cancel();
+        // Measuring: a one-finger drag measures from the square pressed (a second finger still zooms).
+        if (measure && onRuler && pointers.current.size === 0) {
+          const g = gridAt(e.clientX, e.clientY);
+          const c = { x: Math.floor(g.x), y: Math.floor(g.y) };
+          rulerDrag.current = { a: c, b: c };
+          (e.target as Element).setPointerCapture(e.pointerId);
+          pointers.current.set(e.pointerId, toLocal(e));
+          onRuler({ a: c, b: c }, false);
+          return;
+        }
         // Their own token: drag it (it doesn't stop following the DM's view).
         if (own?.tokenId && pointers.current.size === 0 && tokenUnder(e.clientX, e.clientY) === own.tokenId) {
           if (own.canMove) {
@@ -211,6 +239,7 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
         if (pointers.current.size === 2) {
           // Two fingers: pinch to zoom (and move).
           drag.current = null;
+          rulerDrag.current = null;
           pinch.current = { ...pinchInfo(), view: v };
         } else if (pointers.current.size === 1) {
           drag.current = { start: { x: e.clientX, y: e.clientY }, view: v };
@@ -230,6 +259,20 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
           return;
         }
         if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, toLocal(e));
+        const rd = rulerDrag.current;
+        if (rd && pointers.current.size === 1) {
+          const g = gridAt(e.clientX, e.clientY);
+          const b = { x: Math.floor(g.x), y: Math.floor(g.y) };
+          if (b.x !== rd.b.x || b.y !== rd.b.y) {
+            rd.b = b;
+            onRuler?.({ a: rd.a, b }, false);
+          }
+          return;
+        }
+        if (measure && pointers.current.size < 2 && !pinch.current) {
+          if (!drag.current) setHover(tokenUnder(e.clientX, e.clientY));
+          return;
+        }
         const p = pinch.current;
         if (p && pointers.current.size >= 2) {
           const { d, mid } = pinchInfo();
@@ -253,6 +296,11 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
           setTimeout(() => setDragPos(null), 1500);
           return;
         }
+        const rd = rulerDrag.current;
+        if (rd) {
+          rulerDrag.current = null;
+          onRuler?.({ a: rd.a, b: rd.b }, true);
+        }
         pointers.current.delete(e.pointerId);
         pinch.current = null;
         drag.current = null;
@@ -264,6 +312,11 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
           tokenDrag.current = null;
           setTimeout(() => setDragPos(null), 1500);
           return;
+        }
+        const rd = rulerDrag.current;
+        if (rd) {
+          rulerDrag.current = null;
+          onRuler?.({ a: rd.a, b: rd.b }, true);
         }
         pointers.current.delete(e.pointerId);
         pinch.current = null;
@@ -290,6 +343,8 @@ function remoteScreen(status: GuestStatus, code: string, everLive: boolean): { s
       return { status: 'The DM ended the game.', hint: 'Thanks for playing!', busy: false };
     case 'full':
       return { status: 'This game is full.', hint: 'Ask your DM — a game takes up to 12 players.', busy: false };
+    case 'removed':
+      return { status: 'The DM removed you from the game.', hint: 'If that was a mistake, you can join again.', busy: false };
     default:
       return null;
   }
@@ -313,6 +368,46 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
   const [diceOpen, setDiceOpen] = useState(false);
   /** Rolls stay on this screen unless the player shows them (or turns on Show everyone). */
   const [shareAll, setShareAll] = useState(false);
+  // Measuring: the Measure tool, this player's measurement, and whether it is shown to everyone (remembered).
+  const [measure, setMeasure] = useState(false);
+  const [myRuler, setMyRuler] = useState<Ruler | null>(null);
+  const [shareRuler, setShareRulerState] = useState(loadShareRuler);
+  const setShareRuler = (on: boolean) => {
+    setShareRulerState(on);
+    saveShareRuler(on);
+  };
+  const rulersAllowed = you?.shareRuler !== false;
+  const sharing = remote && measure && shareRuler && rulersAllowed;
+  const rulerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sentRuler = useRef(false);
+  /** Sends this player's measurement to everyone (or takes it away). */
+  const shareMine = (r: Ruler | null) => {
+    if (!guest) return;
+    if (r) {
+      guest.send({ type: 'ruler', ruler: r });
+      sentRuler.current = true;
+    } else if (sentRuler.current) {
+      guest.send({ type: 'ruler', ruler: null });
+      sentRuler.current = false;
+    }
+  };
+  const onRuler = (r: Ruler, done: boolean) => {
+    setMyRuler(r);
+    if (rulerTimer.current) clearTimeout(rulerTimer.current);
+    if (!sharing || !scene) return;
+    shareMine(squareRuler(r, scene));
+    // The shared copy goes away a few seconds after letting go; this screen keeps it until the next one.
+    if (done) rulerTimer.current = setTimeout(() => shareMine(null), 5000);
+  };
+  // Measuring stopped, sharing turned off or not allowed: take the shared one away.
+  useEffect(() => {
+    if (!sharing) {
+      if (rulerTimer.current) clearTimeout(rulerTimer.current);
+      shareMine(null);
+    }
+    if (!measure) setMyRuler(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharing, measure]);
   const showPing = (p: Ping) => {
     setPings((list) => (list.some((x) => x.id === p.id) ? list : [...list.filter((x) => Date.now() - x.id < PING_MS), p].slice(-8)));
     setTimeout(() => setPings((list) => list.filter((x) => x.id !== p.id)), PING_MS);
@@ -460,6 +555,11 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
           onMove={(tokenId, x, y, start) => guest?.send({ type: 'move', tokenId, x, y, ...(start ? { start } : {}) })}
           onNote={(text) => setNote((n) => ({ text, n: (n?.n ?? 0) + 1 }))}
           pings={pings}
+          measure={remote && measure}
+          myRuler={myRuler}
+          myColor={scene.tokens.find((t) => t.id === you?.tokenId)?.color ?? '#2dd4bf'}
+          myName={guest?.name}
+          onRuler={remote ? onRuler : undefined}
           onPing={remote ? (x, y) => {
             const id = Date.now() + Math.random();
             const own = scene.tokens.find((t) => t.id === you?.tokenId);
@@ -469,7 +569,11 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
       )}
       {!ready && (
         remoteNote ? (
-          <LoadingScreen status={remoteNote.status} hint={remoteNote.hint} busy={remoteNote.busy} />
+          <LoadingScreen status={remoteNote.status} hint={remoteNote.hint} busy={remoteNote.busy}>
+            {guestStatus === 'removed' && (
+              <button type="button" id="join-again" className="primary" onClick={() => { guest!.close(); onLeave?.(); }}>Join again</button>
+            )}
+          </LoadingScreen>
         ) : status === 'unsupported' ? (
           <LoadingScreen busy={false} status="This browser can't link two windows."
             hint="Try a current version of Chrome, Edge, Firefox or Safari." />
@@ -534,6 +638,20 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
             </button>
           )}
           {remote && ready && (
+            <button type="button" id="players-measure" aria-pressed={measure} className={measure ? 'active' : ''} onClick={() => setMeasure((m) => !m)}
+              title="Measure: drag on the map from one square to another">
+              Measure
+            </button>
+          )}
+          {remote && ready && measure && (rulersAllowed ? (
+            <label className="check players-share" title="Other players and the DM see your measurement while you measure">
+              <input id="players-ruler-share" type="checkbox" checked={shareRuler} onChange={(e) => setShareRuler(e.target.checked)} />
+              Show everyone
+            </label>
+          ) : (
+            <span className="players-share-note" id="players-ruler-hidden">The DM has hidden shared measurements</span>
+          ))}
+          {remote && ready && (
             <button type="button" id="follow-dm" aria-pressed={followDm && dmSharing} className={followDm && dmSharing ? 'active' : ''}
               disabled={!dmSharing} onClick={() => setFollowDm((f) => !f)}
               title={dmSharing ? 'Show what the DM is looking at. Moving the map yourself stops following.' : 'The DM isn\u2019t sharing a view right now'}>
@@ -558,4 +676,20 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
       )}
     </div>
   );
+}
+
+const SHARE_RULER_KEY = 'battlegrounds:shareRuler';
+function loadShareRuler(): boolean {
+  try {
+    return localStorage.getItem(SHARE_RULER_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+function saveShareRuler(on: boolean): void {
+  try {
+    localStorage.setItem(SHARE_RULER_KEY, on ? '1' : '0');
+  } catch {
+    /* private mode: not remembered */
+  }
 }

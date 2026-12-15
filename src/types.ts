@@ -250,6 +250,8 @@ export interface FogState {
   vision?: boolean;
   /** Squares seen by token vision at some point; shown dimmed when not currently seen. */
   explored?: string[];
+  /** Remote play with private views: squares each player's token has seen (token id → keys). */
+  exploredBy?: Record<string, string[]>;
 }
 
 /** A wall segment in grid units (corners at whole or half squares). Doors block only while closed. */
@@ -276,6 +278,12 @@ export interface PlayersSettings {
   assign?: Record<string, string>;
   /** Remote play: players may drag their own token. Absent = true. */
   playersMove?: boolean;
+  /** Remote play with token vision: each player sees only what their own character sees. Absent = true. */
+  privateView?: boolean;
+  /** With privateView: players always see where the other party members are. Absent = false (only while seen). */
+  showAllies?: boolean;
+  /** Remote play: players may show their measurements to everyone. Absent = true. */
+  playerRulers?: boolean;
 }
 
 export const DEFAULT_PLAYERS: PlayersSettings = { followDm: true, shareRuler: true, shareTrails: true };

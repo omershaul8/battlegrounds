@@ -28,6 +28,14 @@ export interface RoomPlayer {
   status: PeerStatus;
 }
 
+/** Comings and goings, for the DM's notices. `back`: linked again soon after losing the link. */
+export interface RoomEvent {
+  kind: 'joined' | 'left' | 'lost' | 'back';
+  player: RoomPlayer;
+}
+/** A player who lost the link and links again within this time is "back" rather than newly joined. */
+export const BACK_MS = 120_000;
+
 const room = (code: string) => `rooms/${code}`;
 
 /** Text frames through the database: pushed to one list, read (and removed) from the other. */
@@ -81,6 +89,7 @@ export class Outbox {
       else if (m.type === 'camera') this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'camera');
       else if (m.type === 'heartbeat' && this.queue.some((q) => !(q instanceof Promise) && q.type === 'heartbeat')) return;
       else if (m.type === 'you') this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'you');
+      else if (m.type === 'ruler') this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'ruler');
       // A drag sends a square at a time; only the latest one still waiting matters (not the one that starts it).
       else if (m.type === 'move' && !m.start) this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'move' || !!q.start);
     }
@@ -107,7 +116,7 @@ export class Outbox {
           continue;
         }
         const head = this.queue[0];
-        const paced = !(head instanceof Promise) && (head.type === 'scene' || head.type === 'camera' || (head.type === 'move' && !head.start));
+        const paced = !(head instanceof Promise) && (head.type === 'scene' || head.type === 'camera' || head.type === 'ruler' || (head.type === 'move' && !head.start));
         if (paced && this.gapMs) {
           const left = this.lastPaced + this.gapMs - Date.now();
           if (left > 0) {
@@ -172,6 +181,13 @@ export class RoomHost implements Transport {
   private subs = new Set<(m: SyncMessage) => void>();
   private playerSubs = new Set<(m: SyncMessage, from: RoomPlayer) => void>();
   private peerSubs = new Set<(p: RoomPlayer[]) => void>();
+  private eventSubs = new Set<(e: RoomEvent) => void>();
+  /** Players announced as here (joined and not left or lost since). */
+  private present = new Set<string>();
+  /** When each player lost the link. */
+  private lostAt = new Map<string, number>();
+  /** Scenes for one player only (each player sees what their own character sees). */
+  private ownScenes = new Map<string, Extract<SyncMessage, { type: 'scene' }>>();
   private offs: (() => void)[] = [];
   private state: { standby: boolean; map: Promise<SyncMessage> | null; scene: Extract<SyncMessage, { type: 'scene' }> | null } = {
     standby: true,
@@ -271,9 +287,9 @@ export class RoomHost implements Transport {
       if (all[uid] || p.status === 'direct') continue;
       if (p.status === 'connecting' && p.closeRtc) {
         setTimeout(() => {
-          if (this.peers.get(uid) === p && p.status === 'connecting') this.drop(uid);
+          if (this.peers.get(uid) === p && p.status === 'connecting') this.drop(uid, true, true, 'lost');
         }, DIRECT_WAIT_MS);
-      } else this.drop(uid);
+      } else this.drop(uid, true, true, 'lost');
     }
   }
 
@@ -307,7 +323,7 @@ export class RoomHost implements Transport {
     peer.out = new Outbox(pipe, status === 'relay' ? RELAY_GAP_MS : 0);
     readPipe(pipe, (m) => {
       peer.lastHeard = Date.now();
-      if (m.type === 'bye') this.drop(peer.uid);
+      if (m.type === 'bye') this.drop(peer.uid, true, true, 'left');
       else if (m.type !== 'hello') {
         this.subs.forEach((f) => f(m));
         const from = { uid: peer.uid, name: peer.name, status: peer.status };
@@ -315,14 +331,21 @@ export class RoomHost implements Transport {
       }
     });
     pipe.onClose(() => {
-      if (this.peers.get(peer.uid) === peer && peer.pipe === pipe) this.drop(peer.uid, true, false);
+      if (this.peers.get(peer.uid) === peer && peer.pipe === pipe) this.drop(peer.uid, true, false, 'lost');
     });
-    this.replay(peer.out);
+    this.replay(peer.uid, peer.out);
     this.emitPeers();
+    if (!this.present.has(peer.uid)) {
+      this.present.add(peer.uid);
+      const lost = this.lostAt.get(peer.uid);
+      this.lostAt.delete(peer.uid);
+      this.emitEvent(lost !== undefined && Date.now() - lost < BACK_MS ? 'back' : 'joined', peer);
+    }
   }
 
-  private replay(out: Outbox): void {
-    const { standby, map, scene } = this.state;
+  private replay(uid: string, out: Outbox): void {
+    const { standby, map } = this.state;
+    const scene = this.ownScenes.get(uid) ?? this.state.scene;
     if (standby || !map) out.send({ type: 'standby' });
     else {
       out.send(map);
@@ -330,16 +353,65 @@ export class RoomHost implements Transport {
     }
   }
 
+  private emitEvent(kind: RoomEvent['kind'], p: Peer): void {
+    const e: RoomEvent = { kind, player: { uid: p.uid, name: p.name, status: p.status } };
+    this.eventSubs.forEach((f) => f(e));
+  }
+
+  /** Players joining, leaving, losing the link and coming back. */
+  onPlayerEvent(fn: (e: RoomEvent) => void): () => void {
+    this.eventSubs.add(fn);
+    return () => this.eventSubs.delete(fn);
+  }
+
+  /** Removes a player from the game (they are told, and may join again with the link). */
+  remove(uid: string): void {
+    const p = this.peers.get(uid);
+    if (!p || this.closed) return;
+    this.peers.delete(uid);
+    this.present.delete(uid);
+    this.ownScenes.delete(uid);
+    p.out?.send({ type: 'removed' });
+    // Give the message a moment to leave before closing the link.
+    setTimeout(() => {
+      p.out?.close();
+      p.pipe?.close();
+      p.closeRtc?.();
+      if (p.status === 'relay') void this.db.remove(`${room(this.code)}/relay/${uid}`).catch(() => {});
+    }, 300);
+    void this.db.remove(`${room(this.code)}/signal/${uid}`).catch(() => {});
+    this.emitPeers();
+  }
+
+  /**
+   * Sends one player their own scene (what their character sees), kept for them when they reconnect; null goes back
+   * to the scene everyone gets. Scenes sent to all no longer reach a player with their own.
+   */
+  sendScene(uid: string, m: Extract<SyncMessage, { type: 'scene' }> | null): void {
+    if (this.closed) return;
+    if (m) this.ownScenes.set(uid, m);
+    else this.ownScenes.delete(uid);
+    const out = m ?? this.state.scene;
+    if (out && !this.state.standby) this.peers.get(uid)?.out?.send(out);
+  }
+
   private checkAlive(): void {
     const now = Date.now();
     // Direct links ping us; the relay is watched through the database instead.
-    for (const [uid, p] of this.peers) if (p.status === 'direct' && now - p.lastHeard > TIMEOUT_MS + HEARTBEAT_MS) this.drop(uid);
+    for (const [uid, p] of this.peers) if (p.status === 'direct' && now - p.lastHeard > TIMEOUT_MS + HEARTBEAT_MS) this.drop(uid, true, true, 'lost');
   }
 
-  private drop(uid: string, emit = true, closePipe = true): void {
+  /** `why`: tell the DM (a linked player left or lost the link); none = quietly (e.g. they are linking again). */
+  private drop(uid: string, emit = true, closePipe = true, why: 'left' | 'lost' | null = null): void {
     const p = this.peers.get(uid);
     if (!p) return;
     this.peers.delete(uid);
+    if (why && this.present.has(uid)) {
+      this.present.delete(uid);
+      if (why === 'lost') this.lostAt.set(uid, Date.now());
+      else this.ownScenes.delete(uid);
+      this.emitEvent(why, p);
+    }
     p.out?.close();
     if (closePipe) p.pipe?.close();
     p.closeRtc?.();
@@ -388,12 +460,14 @@ export class RoomHost implements Transport {
       this.state.standby = false;
     } else if (m.type === 'camera') {
       if (this.state.scene) this.state.scene = { ...this.state.scene, scene: { ...this.state.scene.scene, camera: m.camera } };
+      for (const [uid, sc] of this.ownScenes) this.ownScenes.set(uid, { ...sc, scene: { ...sc.scene, camera: m.camera } });
     } else if (m.type === 'standby') {
       this.state.standby = true;
     } else if (m.type === 'hello' || m.type === 'bye') return;
     for (const p of this.peers.values()) {
       if (!p.out) continue;
       if (m.type === 'heartbeat' && p.status === 'relay') continue;
+      if (m.type === 'scene' && this.ownScenes.has(p.uid)) continue;
       p.out.send(out);
     }
   }
@@ -448,6 +522,8 @@ export type GuestStatus =
   | 'ended'
   /** The game already has the most players. */
   | 'full'
+  /** The DM removed this player (they may join again). */
+  | 'removed'
   /** Can't use remote play here (not set up, unreachable). */
   | 'error';
 
@@ -497,7 +573,7 @@ export class RoomGuest implements Transport {
     this.beat = setInterval(() => this.tick(), HEARTBEAT_MS);
     this.offs.push(
       this.db.onValue(`${room(this.code)}/owner`, (owner) => {
-        if (this.closed || this.status === 'ended' || this.status === 'full') return;
+        if (this.closed || this.status === 'ended' || this.status === 'full' || this.status === 'removed') return;
         if (!owner) {
           // No room: wrong code, or the DM is away. A direct link may still be fine (we're offline from the database
           // while linked directly, so this only fires while we're online).
@@ -605,6 +681,17 @@ export class RoomGuest implements Transport {
     const pipe = relayPipe(this.db, `${room(this.code)}/relay/${this.db.uid}`, 'toDm', 'toPlayer');
     this.attach(pipe, 'relay');
     void this.db.update(base, { relay: true }).catch(() => {});
+    // If our link to the database drops, the server removes our entry and the DM lets us go: link again once back.
+    let wasDown = false;
+    this.attemptOffs.push(
+      this.db.onConnected((c) => {
+        if (!c) wasDown = true;
+        else if (wasDown && attempt === this.attempt && !this.closed && this.status === 'relay') {
+          wasDown = false;
+          void this.reconnect();
+        }
+      }),
+    );
   }
 
   private attach(pipe: Pipe, status: 'direct' | 'relay'): void {
@@ -613,6 +700,13 @@ export class RoomGuest implements Transport {
     this.lastHeard = Date.now();
     readPipe(pipe, (m) => {
       this.lastHeard = Date.now();
+      if (m.type === 'removed') {
+        this.dropLink();
+        this.set('removed');
+        this.db.goOnline();
+        void this.db.remove(`${room(this.code)}/signal/${this.db.uid}`).catch(() => {});
+        return;
+      }
       if (m.type === 'dm-closed') {
         if (m.ended) {
           this.dropLink();
@@ -623,7 +717,7 @@ export class RoomGuest implements Transport {
       this.subs.forEach((f) => f(m));
     });
     pipe.onClose(() => {
-      if (this.pipe === pipe && this.status !== 'ended') void this.reconnect();
+      if (this.pipe === pipe && this.status !== 'ended' && this.status !== 'removed') void this.reconnect();
     });
     this.set(status);
   }
@@ -646,9 +740,12 @@ export class RoomGuest implements Transport {
     if (this.beat) clearInterval(this.beat);
     this.offs.forEach((f) => f());
     const pipe = this.pipe;
-    setTimeout(() => pipe?.close(), 200);
     this.attemptOffs.forEach((f) => f());
     this.db.goOnline();
-    void this.db.remove(`${room(this.code)}/signal/${this.db.uid}`).catch(() => {});
+    // Give the goodbye a moment to arrive first (else the DM sees the entry go and thinks the link was lost).
+    setTimeout(() => {
+      pipe?.close();
+      void this.db.remove(`${room(this.code)}/signal/${this.db.uid}`).catch(() => {});
+    }, 200);
   }
 }

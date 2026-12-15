@@ -1,5 +1,5 @@
 import type { PlayerScene, SharedRoll } from '../lib/playerView';
-import type { Camera } from '../types';
+import type { Camera, Ruler } from '../types';
 import type { MovementReach } from '../lib/renderScene';
 
 /** Messages between the DM screen and players screens. */
@@ -30,7 +30,13 @@ export type SyncMessage =
       type: 'you'; tokenId: string | null; canMove: boolean; note?: string; reach?: MovementReach | null;
       /** In combat and their initiative isn't in yet: roll d20 + this bonus. */
       initiative?: { bonus: number } | null;
+      /** False: the DM has hidden players' shared measurements. */
+      shareRuler?: boolean;
     }
+  /** Remote play, DM → one player: the DM removed them from the game (they may join again). */
+  | { type: 'removed' }
+  /** Remote play, player → DM: the measurement they show everyone (null = none now). */
+  | { type: 'ruler'; ruler: Ruler | null }
   /** A ping: a pulse on the map for everyone for a few seconds (grid coordinates). The DM fills in `by` and `color`. */
   | { type: 'ping'; id: number; x: number; y: number; by?: string; color?: string }
   /** Remote play, player → DM: a dice roll the player chose to show everyone. */

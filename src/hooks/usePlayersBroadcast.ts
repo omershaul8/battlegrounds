@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Camera, Ruler, Scenario } from '../types';
-import { toPlayerScene, type SharedRoll } from '../lib/playerView';
+import { toPlayerScene, type PlayerScene, type SharedRoll, type SharedRuler } from '../lib/playerView';
+import { viewerFor, type Viewer } from '../lib/privateView';
 
 const NO_ROLLS: SharedRoll[] = [];
+
+/** Remote play extras: each player's own view (private views on), and players' measurements shown to everyone. */
+export interface RemoteViews {
+  /** Player uid → their viewer; null = everyone sees the party's view. */
+  viewers: Map<string, Viewer> | null;
+  /** Player uid → the active creature's range as that player may see it. */
+  reachFor?: Map<string, MovementReach | null> | null;
+  rulers?: SharedRuler[] | null;
+}
+const NO_VIEWS: RemoteViews = { viewers: null };
 import type { MovementReach } from '../lib/renderScene';
 import type { LightLevel } from '../types';
 import { uid } from '../lib/scenario';
@@ -41,15 +52,17 @@ export function usePlayersBroadcast(
   rolls: SharedRoll[] = NO_ROLLS,
   /** Remote play: the game room to send through (instead of this browser's other windows). */
   remote: RoomHost | null = null,
+  views: RemoteViews = NO_VIEWS,
 ) {
+  const { viewers, reachFor = null, rulers = null } = views;
   const transport = useRef<Transport | null>(null);
   const seen = useRef(new Map<string, number>());
   const [connected, setConnected] = useState(0);
   const [unsupported, setUnsupported] = useState(false);
   const camRef = cameraIn && 'current' in cameraIn ? cameraIn : null;
   const camera = camRef ? camRef.current : (cameraIn as Camera | null);
-  const latest = useRef({ scenario, ruler, camera, visible, focus, reach, dim, levels, ready, rolls });
-  latest.current = { scenario, ruler, camera, visible, focus, reach, dim, levels, ready, rolls };
+  const latest = useRef({ scenario, ruler, camera, visible, focus, reach, dim, levels, ready, rolls, viewers, rulers });
+  latest.current = { scenario, ruler, camera, visible, focus, reach, dim, levels, ready, rolls, viewers, rulers };
   const liveRef = useRef(camRef);
   liveRef.current = camRef;
   const cam = () => (liveRef.current ? liveRef.current.current : latest.current.camera);
@@ -57,9 +70,11 @@ export function usePlayersBroadcast(
   const mapId = mapIdFor(scenario.map.blob);
   // Everything but the camera: panning the map changes only the camera, so it must not rebuild (and resend) the
   // whole scene on every frame.
+  // With private views, the scene for everyone is a player's without a token (only what the DM revealed by hand),
+  // so nothing leaks before a player's own scene arrives.
   const scene = useMemo(
-    () => toPlayerScene(scenario, { ruler, camera: null, visible, focus, reach, dim, levels, rolls }),
-    [scenario, ruler, visible, focus, reach, dim, levels, rolls],
+    () => sharedScene({ scenario, ruler, visible, focus, reach, dim, levels, rolls, viewers, rulers }, null),
+    [scenario, ruler, visible, focus, reach, dim, levels, rolls, viewers, rulers],
   );
 
   useEffect(() => {
@@ -70,10 +85,9 @@ export function usePlayersBroadcast(
       const offPlayers = remote.onPlayers((ps) => setConnected(ps.filter((p) => p.status !== 'connecting').length));
       const beat = setInterval(() => remote.send({ type: 'heartbeat' }), HEARTBEAT_MS);
       if (latest.current.ready) {
-        const { scenario: s, ruler: r, visible: v, focus: f, reach: m, dim: dm, levels: lv, rolls: rl } = latest.current;
-        const id = mapIdFor(s.map.blob);
-        remote.send({ type: 'map', mapId: id, blob: s.map.blob });
-        remote.send({ type: 'scene', mapId: id, scene: toPlayerScene(s, { ruler: r, camera: cam(), visible: v, focus: f, reach: m, dim: dm, levels: lv, rolls: rl }) });
+        const id = mapIdFor(latest.current.scenario.map.blob);
+        remote.send({ type: 'map', mapId: id, blob: latest.current.scenario.map.blob });
+        remote.send({ type: 'scene', mapId: id, scene: sharedScene(latest.current, cam()) });
       } else remote.send({ type: 'standby' });
       return () => {
         clearInterval(beat);
@@ -93,10 +107,9 @@ export function usePlayersBroadcast(
         t.send({ type: 'standby' });
         return;
       }
-      const { scenario: s, ruler: r, visible: v, focus: f, reach: m, dim: dm, levels: lv, rolls: rl } = latest.current;
-      const id = mapIdFor(s.map.blob);
-      t.send({ type: 'map', mapId: id, blob: s.map.blob });
-      t.send({ type: 'scene', mapId: id, scene: toPlayerScene(s, { ruler: r, camera: cam(), visible: v, focus: f, reach: m, dim: dm, levels: lv, rolls: rl }) });
+      const id = mapIdFor(latest.current.scenario.map.blob);
+      t.send({ type: 'map', mapId: id, blob: latest.current.scenario.map.blob });
+      t.send({ type: 'scene', mapId: id, scene: sharedScene(latest.current, cam()) });
     };
     const recount = () => {
       const now = Date.now();
@@ -184,10 +197,58 @@ export function usePlayersBroadcast(
     if (pending.current !== null) cancelAnimationFrame(pending.current);
   }, []);
 
+  // Private views: each player's own scene, sent only to them (and only when it changed). The room keeps it for when
+  // they reconnect, and patches in camera moves.
+  const ownScenes = useMemo(() => {
+    if (!remote || !viewers) return null;
+    const m = new Map<string, PlayerScene>();
+    for (const [uid, v] of viewers) {
+      m.set(uid, toPlayerScene(scenario, { ruler, camera: null, focus, reach: reachFor?.get(uid) ?? null, levels, rolls, viewer: v, rulers }));
+    }
+    return m;
+  }, [remote, viewers, reachFor, scenario, ruler, focus, levels, rolls, rulers]);
+  const sentOwn = useRef(new Map<string, PlayerScene>());
+  useEffect(() => {
+    if (!enabled || !remote) return;
+    const sent = sentOwn.current;
+    if (!ownScenes) {
+      for (const uid of sent.keys()) remote.sendScene(uid, null);
+      sent.clear();
+      return;
+    }
+    if (!ready) {
+      sent.clear();
+      return;
+    }
+    for (const [uid, sc] of ownScenes) {
+      if (sent.get(uid) === sc) continue;
+      sent.set(uid, sc);
+      remote.sendScene(uid, { type: 'scene', mapId, scene: { ...sc, camera: cam() } });
+    }
+    for (const uid of [...sent.keys()]) if (!ownScenes.has(uid)) sent.delete(uid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, remote, ready, ownScenes, mapId]);
+  useEffect(() => () => sentOwn.current.clear(), [remote]);
+
   /** The DM's live view moved (players following the DM get it on the next frame). */
   /** Sends a one-off message to the players screen(s), e.g. a ping (not while they see the loading screen). */
   const send = useCallback((m: SyncMessage) => {
     if (live.current.enabled && live.current.ready) transport.current?.send(m);
   }, []);
   return { connected, unsupported, scene, cameraMoved: schedule, send };
+}
+
+interface SceneInputs {
+  scenario: Scenario; ruler: Ruler | null; visible: Set<string> | null; focus: string | null; reach: MovementReach | null;
+  dim: Set<string> | null; levels: Map<string, LightLevel> | null; rolls: SharedRoll[]; viewers: Map<string, Viewer> | null;
+  rulers: SharedRuler[] | null;
+}
+
+/** The scene every players screen gets (with private views: a player's without a token). */
+function sharedScene(l: SceneInputs, camera: Camera | null): PlayerScene {
+  const viewer = l.viewers ? viewerFor(l.scenario, null, null) : null;
+  return toPlayerScene(l.scenario, {
+    ruler: l.ruler, camera, visible: l.visible, focus: l.focus, reach: viewer ? null : l.reach, dim: l.dim, levels: l.levels,
+    rolls: l.rolls, viewer, rulers: l.rulers,
+  });
 }

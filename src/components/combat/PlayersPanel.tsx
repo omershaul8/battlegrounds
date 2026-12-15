@@ -24,6 +24,8 @@ export interface RemoteInfo {
   /** Players may drag their own token. */
   playersMove: boolean;
   onPlayersMove: (on: boolean) => void;
+  /** Remove a player from the game (they may join again with the link). */
+  onRemove: (uid: string) => void;
 }
 
 interface StripProps {
@@ -48,6 +50,7 @@ function RemoteRoom({ info }: { info: RemoteInfo }) {
   const [copied, setCopied] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [confirmCode, setConfirmCode] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   if (state.status === 'starting' || state.status === 'off') return <p className="room-note" role="status">Opening a game room…</p>;
   if (state.status === 'error') {
     return (
@@ -107,6 +110,15 @@ function RemoteRoom({ info }: { info: RemoteInfo }) {
               <option value="">No token</option>
               {info.tokens.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
+            <button type="button" className="mini x room-remove" aria-label={`Remove ${p.name}`} title={`Remove ${p.name} from the game`}
+              onClick={() => setConfirmRemove(p.uid)}>×</button>
+            {confirmRemove === p.uid && (
+              <div className="row room-confirm">
+                <span className="hint">Remove {p.name}? They can join again with the link.</span>
+                <button type="button" className="small danger room-remove-yes" onClick={() => { setConfirmRemove(null); info.onRemove(p.uid); }}>Remove</button>
+                <button type="button" className="small" onClick={() => setConfirmRemove(null)}>Cancel</button>
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -177,10 +189,12 @@ interface SettingsProps {
   scenario: Scenario;
   store: ScenarioStore;
   image: HTMLImageElement;
+  /** Remote players mode: settings for players' own screens. */
+  remote?: boolean;
 }
 
 /** Settings › Players: what the players screen shares, and fog of war. */
-export function PlayersSettings({ scenario, store, image }: SettingsProps) {
+export function PlayersSettings({ scenario, store, image, remote }: SettingsProps) {
   const players = { ...DEFAULT_PLAYERS, ...scenario.players };
   const fog = scenario.fog ?? NO_FOG;
   const setPlayers = setPlayersIn(store);
@@ -206,6 +220,33 @@ export function PlayersSettings({ scenario, store, image }: SettingsProps) {
         The movement range on each turn
       </label>
 
+      {remote && (
+        <>
+          <h3>Each player's view</h3>
+          <label className="check" title="Needs fog of war with 'Reveal what the party can see'">
+            <input id="players-private" type="checkbox" checked={players.privateView !== false} onChange={(e) => setPlayers({ privateView: e.target.checked })} />
+            Each player sees only what their own character sees
+          </label>
+          {players.privateView !== false && (
+            <>
+              <label className="check sub-check">
+                <input id="players-allies" type="checkbox" checked={!!players.showAllies} onChange={(e) => setPlayers({ showAllies: e.target.checked })} />
+                Players always see where the other party members are
+              </label>
+              <p className="hint">
+                {fog.enabled && fog.vision
+                  ? 'Each player remembers only the places their own character has seen. Players without a token see only what you reveal with the Fog tool.'
+                  : 'Turn on fog of war and "Reveal what the party can see" below for this to work.'}
+              </p>
+            </>
+          )}
+          <label className="check">
+            <input id="players-rulers" type="checkbox" checked={players.playerRulers !== false} onChange={(e) => setPlayers({ playerRulers: e.target.checked })} />
+            Players can show their measurements to everyone
+          </label>
+        </>
+      )}
+
       <h3>Fog of war</h3>
       <label className="check">
         <input id="fog-enabled" type="checkbox" checked={fog.enabled} onChange={(e) => setFog({ ...fog, enabled: e.target.checked })} />
@@ -223,7 +264,7 @@ export function PlayersSettings({ scenario, store, image }: SettingsProps) {
             seen earlier stay dimmed, and monsters show only while someone sees them. Draw walls with the Walls tool (W);
             click a door with Move to open or close it.
           </p>
-          <button onClick={() => setFog({ ...fog, explored: [] })} disabled={!fog.explored?.length}>Forget explored areas</button>
+          <button onClick={() => setFog({ ...fog, explored: [], exploredBy: undefined })} disabled={!fog.explored?.length && !fog.exploredBy}>Forget explored areas</button>
         </>
       )}
       {fog.enabled && (

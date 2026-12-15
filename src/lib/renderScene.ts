@@ -21,6 +21,8 @@ export interface SceneData {
   diagonalLimit: number | null;
   fog?: FogState;
   ruler: Ruler | null;
+  /** Players' measurements shown to everyone (drawn in their colour, with their name). */
+  extraRulers?: { by: string; color: string; ruler: Ruler }[];
   /** Only present on the DM screen. */
   walls?: Wall[];
   /** Creature whose turn it is (initiative), drawn with a gold double ring. */
@@ -848,37 +850,12 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
     const text = [ruler.label, ruler.cover].filter(Boolean).join(' · ');
     if (text) drawTag(ctx, text, (a.x + b.x) / 2, (a.y + b.y) / 2 - 16, '700 14px system-ui, sans-serif');
   } else if (ruler) {
-    const half = 0.5;
-    const route = [ruler.a, ...stepPathLimited(ruler.a, ruler.b, scene.diagonalLimit)];
-    ctx.save();
-    ctx.fillStyle = '#ffd84a';
-    ctx.globalAlpha = 0.22;
-    for (const c of route) {
-      const p = toScreen(c);
-      ctx.fillRect(p.x, p.y, cs, cs);
-    }
-    ctx.globalAlpha = 1;
-    const a = toScreen({ x: ruler.a.x + half, y: ruler.a.y + half });
-    const b = toScreen({ x: ruler.b.x + half, y: ruler.b.y + half });
-    ctx.strokeStyle = '#ffd84a';
-    ctx.lineWidth = 3;
-    ctx.lineJoin = 'round';
-    // Follow the walked route so an L-shaped detour is visible.
-    ctx.beginPath();
-    route.forEach((c, i) => {
-      const p = toScreen({ x: c.x + half, y: c.y + half });
-      if (i === 0) ctx.moveTo(p.x, p.y);
-      else ctx.lineTo(p.x, p.y);
-    });
-    ctx.stroke();
-    for (const p of [a, b]) {
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffd84a';
-      ctx.fill();
-    }
-    ctx.restore();
-    drawTag(ctx, ruler.label ?? `${gridDistanceFt(ruler.a, ruler.b, scene.rulerRule, scene.diagonalLimit)} ft`, b.x, b.y - 20, '700 14px system-ui, sans-serif');
+    drawSquareRuler(ctx, ruler, '#ffd84a', ruler.label ?? `${gridDistanceFt(ruler.a, ruler.b, scene.rulerRule, scene.diagonalLimit)} ft`, scene.diagonalLimit, cs, toScreen);
+  }
+  // Players' measurements shown to everyone, in their colour with their name.
+  for (const r of scene.extraRulers ?? []) {
+    const text = `${r.by} · ${r.ruler.label ?? `${gridDistanceFt(r.ruler.a, r.ruler.b, scene.rulerRule, scene.diagonalLimit)} ft`}`;
+    drawSquareRuler(ctx, r.ruler, r.color, text, scene.diagonalLimit, cs, toScreen);
   }
 
   // Condition names for the hovered token, or else the selected one.
@@ -888,4 +865,47 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
     const c = toScreen({ x: pt.x + pt.size / 2, y: pt.y + pt.size / 2 });
     drawConditionPopup(ctx, pt.conditions.map(describeCondition), c.x, c.y, ((pt.size * cs) / 2) * 0.88, opt.size.w, opt.size.h);
   }
+}
+
+/** A square-to-square measurement: the walked route's squares, its line, the end dots and the distance tag. */
+function drawSquareRuler(
+  ctx: CanvasRenderingContext2D,
+  ruler: Ruler,
+  color: string,
+  text: string,
+  diagonalLimit: number | null,
+  cs: number,
+  toScreen: (p: { x: number; y: number }) => { x: number; y: number },
+): void {
+  const half = 0.5;
+  const route = [ruler.a, ...stepPathLimited(ruler.a, ruler.b, diagonalLimit)];
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.22;
+  for (const c of route) {
+    const p = toScreen(c);
+    ctx.fillRect(p.x, p.y, cs, cs);
+  }
+  ctx.globalAlpha = 1;
+  const a = toScreen({ x: ruler.a.x + half, y: ruler.a.y + half });
+  const b = toScreen({ x: ruler.b.x + half, y: ruler.b.y + half });
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.lineJoin = 'round';
+  // Follow the walked route so an L-shaped detour is visible.
+  ctx.beginPath();
+  route.forEach((c, i) => {
+    const p = toScreen({ x: c.x + half, y: c.y + half });
+    if (i === 0) ctx.moveTo(p.x, p.y);
+    else ctx.lineTo(p.x, p.y);
+  });
+  ctx.stroke();
+  for (const p of [a, b]) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  ctx.restore();
+  drawTag(ctx, text, b.x, b.y - 20, '700 14px system-ui, sans-serif');
 }

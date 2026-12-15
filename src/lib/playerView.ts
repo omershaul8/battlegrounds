@@ -5,6 +5,7 @@ import { lightsInSight } from './lighting';
 import { isParty } from './initiative';
 import type { MovementReach } from './renderScene';
 import type { RollResult } from './dice';
+import type { Viewer } from './privateView';
 
 /** Everything the players screen needs to draw, with DM-only information removed. */
 export interface PlayerScene {
@@ -32,6 +33,15 @@ export interface PlayerScene {
   lights?: MapLight[];
   /** Dice rolls the DM chose to show players, newest last. */
   rolls?: PlayerRoll[];
+  /** Remote play: measurements players chose to show everyone (with the label already worked out). */
+  rulers?: SharedRuler[];
+}
+
+/** A player's measurement shown to everyone. */
+export interface SharedRuler {
+  by: string;
+  color: string;
+  ruler: Ruler;
 }
 
 /** A roll the DM shared (DM side): the full result and who rolled it. */
@@ -104,25 +114,45 @@ function publicToken(t: Token, shareTrails: boolean): Token {
  * `visible` is what vision tokens see right now (from visibleCells); pass null when vision is off.
  * With vision, other tokens are shown only while seen, and explored squares are sent for dimming.
  */
-/** The tokens the players screen shows: not hidden by the DM, and not under fog (the party always sees itself). */
-export function tokensPlayersSee(s: Scenario, visible: Set<string> | null, levels: Map<string, LightLevel> | null): Token[] {
-  const fog = effectiveFog(s.fog ?? NO_FOG, visible, levels);
+/**
+ * The tokens the players screen shows: not hidden by the DM, and not under fog (the party always sees itself).
+ * With a private `viewer`: their own token, other party members if `allies`, anything else only while they see it.
+ */
+export function tokensPlayersSee(s: Scenario, visible: Set<string> | null, levels: Map<string, LightLevel> | null, viewer?: Viewer | null): Token[] {
+  const fog = viewer ? viewerFog(s, viewer, levels) : effectiveFog(s.fog ?? NO_FOG, visible, levels);
   const revealed = new Set(fog.revealed);
   return s.tokens.filter((t) => {
     if (t.hidden) return false;
-    if (fog.enabled && fog.vision && t.vision?.on) return true;
+    if (viewer) {
+      if (t.id === viewer.tokenId || (viewer.allies && isParty(t))) return true;
+    } else if (fog.enabled && fog.vision && t.vision?.on) return true;
     return !tokenUnderFog(t, fog, revealed);
   });
 }
 
+/** The fog one private viewer gets: the DM's revealed squares, what their token sees now and what it has seen. */
+export function viewerFog(s: Scenario, viewer: Viewer, levels: Map<string, LightLevel> | null): FogState {
+  const base = s.fog ?? NO_FOG;
+  return effectiveFog({ ...base, explored: viewer.explored, exploredBy: undefined }, viewer.visible, levels);
+}
+
 export function toPlayerScene(
   s: Scenario,
-  ui: { ruler: Ruler | null; camera: Camera | null; visible?: Set<string> | null; focus?: string | null; reach?: MovementReach | null; dim?: Set<string> | null; levels?: Map<string, LightLevel> | null; rolls?: SharedRoll[] | null },
+  ui: {
+    ruler: Ruler | null; camera: Camera | null; visible?: Set<string> | null; focus?: string | null; reach?: MovementReach | null;
+    dim?: Set<string> | null; levels?: Map<string, LightLevel> | null; rolls?: SharedRoll[] | null;
+    /** Remote play, private views: build the scene for this one player. */
+    viewer?: Viewer | null;
+    /** Players' measurements shown to everyone. */
+    rulers?: SharedRuler[] | null;
+  },
 ): PlayerScene {
   const players = { ...DEFAULT_PLAYERS, ...s.players };
-  const fog = effectiveFog(s.fog ?? NO_FOG, ui.visible ?? null, ui.levels ?? null);
+  const viewer = ui.viewer ?? null;
+  const dimIn = viewer ? viewer.dim : ui.dim;
+  const fog = viewer ? viewerFog(s, viewer, ui.levels ?? null) : effectiveFog(s.fog ?? NO_FOG, ui.visible ?? null, ui.levels ?? null);
   const revealed = new Set(fog.revealed);
-  const tokens = tokensPlayersSee(s, ui.visible ?? null, ui.levels ?? null).map((t) => publicToken(t, players.shareTrails));
+  const tokens = tokensPlayersSee(s, ui.visible ?? null, ui.levels ?? null, viewer).map((t) => publicToken(t, players.shareTrails));
   const focus = ui.focus ? tokens.find((t) => t.id === ui.focus && t.conditions?.length) : undefined;
   // Turn order: creatures hidden by the DM are left out. Creatures players have seen at some point
   // (on screen now, or discovered earlier) show by name; ones never seen show as "???".
@@ -170,7 +200,7 @@ export function toPlayerScene(
   // an unlit one only on a square players see. Without token vision, players see every light the fog doesn't hide.
   let lights: MapLight[] | undefined;
   if (s.lights?.length) {
-    const inSight = fog.enabled && fog.vision ? lightsInSight(s) : null;
+    const inSight = fog.enabled && fog.vision ? viewer?.lights ?? lightsInSight(s) : null;
     lights = s.lights
       .filter((l) => (inSight ? (l.on && inSight.has(l.id)) || revealed.has(`${l.x},${l.y}`) : !fog.enabled || revealed.has(`${l.x},${l.y}`)))
       .map(({ name: _name, ...l }) => l);
@@ -182,7 +212,8 @@ export function toPlayerScene(
     templates: s.templates.filter((t) => !t.hidden).map(({ hidden: _hidden, caster: _caster, ...t }) => t),
     rulerRule: s.rulerRule,
     diagonalLimit: s.diagonalLimit,
-    fog,
+    // Each character's own memory stays with the DM.
+    fog: fog.exploredBy ? (({ exploredBy: _by, ...f }) => f)(fog) : fog,
     ruler,
     camera: ui.camera,
     focusToken: focus?.id ?? null,
@@ -192,8 +223,9 @@ export function toPlayerScene(
     ...(s.elevationMode ? { elevationMode: s.elevationMode } : {}),
     ...(reach ? { reach } : {}),
     ...(ui.rolls?.length ? { rolls: ui.rolls.map((r) => toPlayerRoll(r, s.tokens)) } : {}),
-    ...(fog.enabled && fog.vision && ui.dim?.size ? { dimCells: [...ui.dim] } : {}),
+    ...(fog.enabled && fog.vision && dimIn?.size ? { dimCells: [...dimIn] } : {}),
     ...(lights?.length ? { lights } : {}),
+    ...(ui.rulers?.length ? { rulers: ui.rulers } : {}),
   };
 }
 
@@ -205,8 +237,8 @@ function playerReach(r: MovementReach, fogOn: boolean, revealed: Set<string>): M
 }
 
 /** Remote play: a player's own range (sent only to that player), trimmed like the shared one. Null if they can't see their token. */
-export function ownPlayerReach(s: Scenario, r: MovementReach, visible: Set<string> | null, levels: Map<string, LightLevel> | null): MovementReach | null {
-  if (!tokensPlayersSee(s, visible, levels).some((t) => t.id === r.tokenId)) return null;
-  const fog = effectiveFog(s.fog ?? NO_FOG, visible, levels);
+export function ownPlayerReach(s: Scenario, r: MovementReach, visible: Set<string> | null, levels: Map<string, LightLevel> | null, viewer?: Viewer | null): MovementReach | null {
+  if (!tokensPlayersSee(s, visible, levels, viewer).some((t) => t.id === r.tokenId)) return null;
+  const fog = viewer ? viewerFog(s, viewer, levels) : effectiveFog(s.fog ?? NO_FOG, visible, levels);
   return playerReach(r, fog.enabled, new Set(fog.revealed));
 }

@@ -628,3 +628,24 @@ button.linkish:hover { background: none; color: var(--fg); }
 /* Remote players have more buttons at the top: the turn order goes under them. */
 .players-page.with-controls .turn-strip { top: 50px; max-width: calc(100% - 16px); }
 @media (max-width: 760px) { .players-page.with-controls .turn-strip { top: 92px; } }
+
+/* Remote play: players joining and leaving (DM screen), removing a player, players measuring */
+.room-notices { position: absolute; left: 12px; bottom: 16px; z-index: 4; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
+  gap: 6px; pointer-events: none; max-width: min(340px, calc(100% - 24px)); }
+.room-notice { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 12px; font-size: 13px; background: var(--glass-strong);
+  border: 1px solid var(--line-strong); backdrop-filter: var(--blur); animation: notice-in .25s ease-out; }
+.room-notice .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #22c55e; }
+.room-notice.left .dot { background: #6b7280; }
+.room-notice.lost .dot { background: #f59e0b; }
+.room-notice .sub { color: var(--muted); }
+@keyframes notice-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+:root.lite .room-notice { animation: none; }
+.room-player { flex-wrap: wrap; }
+.room-player .room-remove { flex: none; }
+.room-player .room-confirm { flex-basis: 100%; display: flex; gap: 6px; flex-wrap: wrap; padding: 2px 0 4px 14px; }
+.sub-check { margin-left: 22px; }
+.players-controls .players-share { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; font-size: 13px;
+  background: var(--glass-strong); border: 1px solid var(--line-strong); }
+.players-share-note { padding: 5px 10px; border-radius: 8px; font-size: 12px; color: var(--muted); background: var(--glass-strong); border: 1px solid var(--line); }
+.loading-actions { margin-top: 14px; display: flex; gap: 8px; justify-content: center; }
+.loading-actions button { padding: 9px 18px; font-size: 15px; }

@@ -13,10 +13,12 @@ interface Props {
   hint?: ReactNode;
   /** Show the animated dots (something is on its way). */
   busy?: boolean;
+  /** Buttons under the text (e.g. Join again). */
+  children?: ReactNode;
 }
 
 /** Full-screen loading screen for players: the picture, the title, a status line and a rotating tip. */
-export default function LoadingScreen({ status, hint, busy = true }: Props) {
+export default function LoadingScreen({ status, hint, busy = true, children }: Props) {
   const [tip, setTip] = useState(() => nextTip(null));
   const [shown, setShown] = useState(true);
 
@@ -48,6 +50,7 @@ export default function LoadingScreen({ status, hint, busy = true }: Props) {
           </span>
         )}
         {hint && <p className="loading-hint">{hint}</p>}
+        {children && <div className="loading-actions">{children}</div>}
       </div>
       <div className="loading-tip">
         <span className="tip-label">Tip</span>
