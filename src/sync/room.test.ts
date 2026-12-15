@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatRoomCode, newRoomCode, parseRoomCode } from './roomCode';
-import { Decoder, encode, mapToFrames } from './wire';
+import { Decoder, encode, mapToFrames, packCells, unpackCells } from './wire';
 import { fakeServer } from './fakeDb';
 import { fakeRtc } from './rtc';
 import { MAX_PLAYERS, RoomGuest, RoomHost, type GuestStatus, type RoomEvent } from './room';
@@ -36,6 +36,36 @@ describe('wire frames', () => {
     const frames = encode({ type: 'camera', camera: null }) as string[];
     expect(frames).toHaveLength(1);
     expect(d.push(frames[0])).toEqual({ type: 'camera', camera: null });
+  });
+
+  it('cuts a long message into pieces and puts it back together', () => {
+    // A token card with a big picture.
+    const m = { type: 'you', tokens: [{ id: 't', canMove: true, card: { id: 't', image: 'data:image/webp;base64,' + 'A"b'.repeat(60_000) } }] } as unknown as SyncMessage;
+    const frames = encode(m) as string[];
+    expect(frames.length).toBeGreaterThan(5);
+    expect(Math.max(...frames.map((f) => f.length))).toBeLessThan(40_000); // quotes are escaped inside a piece
+    const d = new Decoder();
+    let out: SyncMessage | null = null;
+    frames.forEach((f, i) => {
+      const r = d.push(f);
+      if (i < frames.length - 1) expect(r).toBeNull();
+      else out = r;
+    });
+    expect(out).toEqual(m);
+  });
+
+  it('sends a scene\'s square lists as runs, and gets the same squares back', () => {
+    const all = Array.from({ length: 43_200 }, (_, i) => `${i % 240},${Math.floor(i / 240)}`);
+    expect(unpackCells(packCells(all)).sort()).toEqual([...all].sort());
+    expect(unpackCells(packCells(['3,1', '1,1', '2,1', '7,1', '-2,4']))).toEqual(['1,1', '2,1', '3,1', '7,1', '-2,4']);
+    const m = { type: 'scene', mapId: 'm1', scene: { fog: { enabled: true, vision: true, revealed: all, explored: all.slice(0, 500) }, dimCells: ['5,5'], camera: null } } as unknown as SyncMessage;
+    const frames = encode(m) as string[];
+    expect(frames).toHaveLength(1);
+    expect(frames[0].length).toBeLessThan(3000);
+    const back = new Decoder().push(frames[0]) as Extract<SyncMessage, { type: 'scene' }>;
+    expect(back.scene.fog.revealed.sort()).toEqual([...all].sort());
+    expect(back.scene.fog.explored?.length).toBe(500);
+    expect(back.scene.dimCells).toEqual(['5,5']);
   });
 
   it('splits a map into pieces and puts it back together', async () => {

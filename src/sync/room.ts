@@ -141,10 +141,14 @@ export class Outbox {
   }
 }
 
-/** Listens to a pipe and turns frames back into messages. */
-function readPipe(pipe: Pipe, fn: (m: SyncMessage) => void): void {
+/**
+ * Listens to a pipe and turns frames back into messages. `onFrame` hears every frame: a big map arrives in many
+ * pieces over many seconds, and each piece shows the other side is still there.
+ */
+function readPipe(pipe: Pipe, fn: (m: SyncMessage) => void, onFrame?: () => void): void {
   const dec = new Decoder();
   pipe.onMessage((t) => {
+    onFrame?.();
     const m = dec.push(t);
     if (m) fn(m);
   });
@@ -323,13 +327,14 @@ export class RoomHost implements Transport {
     peer.lastHeard = Date.now();
     peer.out = new Outbox(pipe, status === 'relay' ? RELAY_GAP_MS : 0);
     readPipe(pipe, (m) => {
-      peer.lastHeard = Date.now();
       if (m.type === 'bye') this.drop(peer.uid, true, true, 'left');
       else if (m.type !== 'hello') {
         this.subs.forEach((f) => f(m));
         const from = { uid: peer.uid, name: peer.name, status: peer.status };
         this.playerSubs.forEach((f) => f(m, from));
       }
+    }, () => {
+      peer.lastHeard = Date.now();
     });
     pipe.onClose(() => {
       if (this.peers.get(peer.uid) === peer && peer.pipe === pipe) this.drop(peer.uid, true, false, 'lost');
@@ -700,7 +705,6 @@ export class RoomGuest implements Transport {
     this.out = new Outbox(pipe, status === 'relay' ? RELAY_GAP_MS : 0);
     this.lastHeard = Date.now();
     readPipe(pipe, (m) => {
-      this.lastHeard = Date.now();
       if (m.type === 'removed') {
         this.dropLink();
         this.set('removed');
@@ -716,6 +720,8 @@ export class RoomGuest implements Transport {
         } else void this.reconnect();
       }
       this.subs.forEach((f) => f(m));
+    }, () => {
+      this.lastHeard = Date.now();
     });
     pipe.onClose(() => {
       if (this.pipe === pipe && this.status !== 'ended' && this.status !== 'removed') void this.reconnect();
