@@ -431,6 +431,16 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   secretConditions/discovered, conditions dropped if secret); player → DM `{type:'token-edit', tokenId, patch|checkpoint}`
   (undefined sent as null), DM applies via `applyPlayerEdit` (`src/lib/playerCard.ts`, whitelist + validation, height
   via `setTokenElevation` only when `moveBlockReason` allows); tests `playerCard.test.ts`; e2e `e2e-card.cjs`.
+  v1.100 summary. **v1.101** (#66) a player controls several tokens: `PlayersSettings.assign` = key → id[] (old single
+  id still read); `assignedTokens`, `ownsToken`, `mainToken`, `assignToken` (adds; one player per token),
+  `unassignToken`, `tokenPlayer` in playerMoves.ts; `moveBlockReason`: in combat a token in the order moves on its
+  turn, one not in it on the turn of another of the player's tokens. `you` = `{tokens: OwnToken[], shareRuler?}`
+  (OwnToken {id, canMove, note, reach, initiative, card} in transport.ts); player → DM `{type:'select', tokenId}`
+  (CombatPage `selectedBy`, `workingToken` for ping/ruler colour). Private view: `eyeTokens` = non-party tokens + the
+  selected party token; `viewerFor(s, tokens, eyes, sights)` unions sight/dim/lights/explored; `Viewer.tokenIds`.
+  DM strip `PlayerTokens` (chips `.room-chip` + "+ token" select). Players page: `mine`/`picked`/`current`, tapping
+  own token selects, `PlayerCard` tabs `.player-card-tabs` (keyed by token), Roll initiative for the selected or first
+  token needing one. e2e `e2e-multi.cjs` (and `e2e-moves.cjs` updated for the new `you`).
 - The site is live on Firebase Hosting at the new address (sheet #51 Done). Deploy account
   `github-deploy@battlegrounds-517410.iam.gserviceaccount.com` needs Firebase Hosting Admin + **Firebase Viewer** + Cloud
   Run Viewer + API Keys Viewer (the user ran a gcloud script in Cloud Shell; the sandbox can't touch the user's Google
