@@ -15,6 +15,8 @@ export function newScenario(mapName: string, blob: Blob, grid: GridConfig): Scen
     templates: [],
     rulerRule: '5-5-5',
     diagonalLimit: DEFAULT_DIAGONAL_LIMIT,
+    // Fog of war revealing what the party sees is on from the start (it only shows in split screen / remote play).
+    fog: { enabled: true, vision: true, revealed: [] },
   };
 }
 
