@@ -417,6 +417,20 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   shared with the DM ruler). Fixes: guest close removes its signal entry only after the bye (Leave showed as "lost");
   a relayed guest reconnects after its database link blinks. Tests `privateView.test.ts`, room tests; e2e scratchpad
   `e2e-privacy.cjs`. Still to check on real phones: touch drag, long-press ping, measuring by touch.
+  v1.95 summary. **v1.96** (sheet #62) slow-browser warning: `src/lib/slowCheck.ts` (`measureFps` 3 s of rAF only while
+  visible, `slowVerdict` ≤ `SLOW_FPS` 35, `slowMessage`), `SlowWarning.tsx` in App on setup/combat pages, 2 s after
+  opening: "This browser draws the map slowly (about N fps[, software graphics]). Panning and pinch may lag." + Details
+  (fps, renderer, browser), Don't show again (localStorage `battlegrounds:slowWarning`), ×. Meant to flag the work
+  computer's remote browser isolation (the user confirmed pinch and 60 fps are fine on a personal computer).
+  **v1.97** (#63) `newScenario` starts with `fog: {enabled, vision}` on (existing scenarios unchanged). **v1.98** (#64)
+  players screen: `move` cursor over their own token when they may move it. **v1.99** (#65) players' own token card:
+  the DM card is now `src/components/combat/TokenCard.tsx` (props change/edit/setElevation/trackEdit/folds, optional
+  onDuplicate/onDelete/onClearTrail/onAddToInitiative/onClose, `player` hides the Players screen group); players page
+  `PlayerCard` bottom-left chip `#player-card-chip` ↔ `#player-card` (localStorage `battlegrounds:playerCard`, pending
+  edits shown until the DM's copy confirms or 2.5 s); `you.card` = `cardToken(t)` (no hidden/playerName/
+  secretConditions/discovered, conditions dropped if secret); player → DM `{type:'token-edit', tokenId, patch|checkpoint}`
+  (undefined sent as null), DM applies via `applyPlayerEdit` (`src/lib/playerCard.ts`, whitelist + validation, height
+  via `setTokenElevation` only when `moveBlockReason` allows); tests `playerCard.test.ts`; e2e `e2e-card.cjs`.
 - The site is live on Firebase Hosting at the new address (sheet #51 Done). Deploy account
   `github-deploy@battlegrounds-517410.iam.gserviceaccount.com` needs Firebase Hosting Admin + **Firebase Viewer** + Cloud
   Run Viewer + API Keys Viewer (the user ran a gcloud script in Cloud Shell; the sandbox can't touch the user's Google
