@@ -23,6 +23,7 @@ import { AuthError } from './storage/drive';
 import { DriveBadge } from './components/CloudBits';
 import PerfOverlay from './components/PerfOverlay';
 import { loadNewVersion, useNewVersion } from './hooks/useNewVersion';
+import SlowWarning from './components/SlowWarning';
 import { perfCount, perfNote, perfOn, togglePerf } from './lib/perf';
 import { registerMapFile } from './lib/draw';
 
@@ -336,6 +337,7 @@ export default function App() {
           <button type="button" className="primary small" onClick={() => loadNewVersion(newVersion)}>Reload</button>
         </div>
       )}
+      {!newVersion && <SlowWarning active={inScenario} />}
       {page !== 'welcome' && (
         <header className="top">
           <h1>Battlegrounds <span className="version" title="Site version">v{APP_VERSION}</span></h1>

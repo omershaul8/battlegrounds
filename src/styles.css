@@ -649,3 +649,10 @@ button.linkish:hover { background: none; color: var(--fg); }
 .players-share-note { padding: 5px 10px; border-radius: 8px; font-size: 12px; color: var(--muted); background: var(--glass-strong); border: 1px solid var(--line); }
 .loading-actions { margin-top: 14px; display: flex; gap: 8px; justify-content: center; }
 .loading-actions button { padding: 9px 18px; font-size: 15px; }
+
+/* Slow browser warning (DM screen) */
+.slow-warning { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 900; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 8px 10px; padding: 6px 8px 6px 14px; border-radius: 14px; background: var(--glass-strong); backdrop-filter: var(--blur);
+  border: 1px solid rgba(245, 158, 11, .6); color: #fde68a; font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+  width: max-content; max-width: calc(100vw - 32px); }
+.slow-warning .slow-details { flex-basis: 100%; color: var(--muted); font-size: 12px; }
