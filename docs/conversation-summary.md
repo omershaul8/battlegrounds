@@ -401,7 +401,22 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   overwrites a value). Turn strip moved below the remote player's buttons (`.with-controls`). v1.91 summary, v1.92
   Roll initiative button centred with auto margins (the global `button:active` translateY replaced its translateX(-50%)
   and it jumped sideways; sheet #59) — don't centre buttons with transform. v1.93 this summary.
-  Step 2 and the trio still to be checked by the user on real phones (touch drag, long-press on iPhone).
+  **v1.94** (sheet #29, #60, #61): **join/leave notices** (`RoomHost.onPlayerEvent` joined/left/lost/back (back = within
+  `BACK_MS` 2 min), `RoomNotices.tsx` bottom-left of the DM map, 5 s, max 3; "give them a token" hint), **Remove player**
+  (`RoomHost.remove(uid)` sends `{type:'removed'}`, deletes `signal/<uid>`; guest status `removed`, loading screen with
+  `#join-again` → join form; can rejoin; × + inline confirm in the DM strip), **private views** (`src/lib/privateView.ts`:
+  `privateViewsOn` = remote + fog vision + `PlayersSettings.privateView !== false`; `tokenSight` per assigned token (eye even
+  if vision off, hidden = blind), `viewerFor`, `exploreFogBy` → `FogState.exploredBy[tokenId]` (never sent);
+  `toPlayerScene(..., {viewer})`, `tokensPlayersSee(..., viewer)` (own token, allies if `showAllies`, else only while
+  seen), `viewerFog`; per-player scenes via `RoomHost.sendScene(uid, msg|null)` (kept for reconnect replay, camera patched;
+  shared scene = no-token view so nothing leaks first); CombatPage `sights`/`viewers`/`reachFor`; settings `#players-private`,
+  `#players-allies`, `#players-rulers` in Settings › Players, remote only), **players' ruler** (`#players-measure`, `#players-ruler-share`
+  localStorage `battlegrounds:shareRuler`, `{type:'ruler'}` coalesced/paced, cleared 5 s after release; DM keeps
+  `playerRulers`, draws `SceneData.extraRulers` in the player's colour, sends `PlayerScene.rulers`; `PlayersSettings.playerRulers`
+  false → `you.shareRuler:false` and a note `#players-ruler-hidden`; label logic `src/lib/rulerLabel.ts` `squareRuler`
+  shared with the DM ruler). Fixes: guest close removes its signal entry only after the bye (Leave showed as "lost");
+  a relayed guest reconnects after its database link blinks. Tests `privateView.test.ts`, room tests; e2e scratchpad
+  `e2e-privacy.cjs`. Still to check on real phones: touch drag, long-press ping, measuring by touch.
 - The site is live on Firebase Hosting at the new address (sheet #51 Done). Deploy account
   `github-deploy@battlegrounds-517410.iam.gserviceaccount.com` needs Firebase Hosting Admin + **Firebase Viewer** + Cloud
   Run Viewer + API Keys Viewer (the user ran a gcloud script in Cloud Shell; the sandbox can't touch the user's Google
