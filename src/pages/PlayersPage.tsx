@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Camera, Point, Ruler, View } from '../types';
 import type { PlayerScene } from '../lib/playerView';
 import { squareRuler } from '../lib/rulerLabel';
+import TokenCard from '../components/combat/TokenCard';
+import { foldState } from '../components/combat/Group';
+import { TokenGlyph } from '../components/combat/IconPicker';
+import type { Token } from '../types';
 import { cellsInTemplate } from '../lib/templates';
 import { drawScene, viewForCamera } from '../lib/renderScene';
 import { fitView } from '../lib/gridMath';
@@ -333,6 +337,72 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
   );
 }
 
+const CARD_KEY = 'battlegrounds:playerCard';
+
+/**
+ * Remote play: the player's own token card (the DM's card without the DM-only settings), folded to a chip in the
+ * bottom-left corner. Changes go to the DM's app, which checks and applies them; they show here at once.
+ */
+function PlayerCard({ card, scene, onEdit, onCheckpoint }: {
+  card: Token;
+  scene: PlayerScene;
+  onEdit: (patch: Partial<Token>) => void;
+  onCheckpoint: () => void;
+}) {
+  const [open, setOpenState] = useState(() => {
+    try {
+      return localStorage.getItem(CARD_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const setOpen = (o: boolean) => {
+    setOpenState(o);
+    try {
+      localStorage.setItem(CARD_KEY, o ? '1' : '0');
+    } catch {
+      /* not remembered */
+    }
+  };
+  const [groups, setGroups] = useState<Record<string, boolean>>({});
+  // Changes not yet confirmed by the DM, shown meanwhile (dropped once the DM's copy has them, or after a moment).
+  const [pending, setPending] = useState<Partial<Token>>({});
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    setPending((p) => {
+      const left = Object.fromEntries(Object.entries(p).filter(([k, v]) => JSON.stringify(card[k as keyof Token]) !== JSON.stringify(v)));
+      return Object.keys(left).length === Object.keys(p).length ? p : left;
+    });
+  }, [card]);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+  const edit = (patch: Partial<Token>) => {
+    setPending((p) => ({ ...p, ...patch }));
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setPending({}), 2500);
+    onEdit(patch);
+  };
+  const token = { ...card, ...pending } as Token;
+  if (!open) {
+    return (
+      <button type="button" id="player-card-chip" className="player-card-chip" onClick={() => setOpen(true)} title="Show your token's card">
+        <TokenGlyph icon={token.icon} color={token.color} size={20} />
+        <span>{token.name || 'Your token'}</span>
+        <span className="caret" aria-hidden="true">▸</span>
+      </button>
+    );
+  }
+  return (
+    <div className="panel player-card" id="player-card">
+      <TokenCard token={token} world={scene} split player change={edit} edit={edit}
+        setElevation={(ft) => edit({ elevation: ft })}
+        trackEdit={{ onFocus: onCheckpoint, onBlur: () => {} }}
+        folds={foldState(groups, setGroups)} onClose={() => setOpen(false)} />
+    </div>
+  );
+}
+
 /** Remote play: what the room connection is doing, for the player. */
 function remoteScreen(status: GuestStatus, code: string, everLive: boolean): { status: string; hint?: string; busy?: boolean } | null {
   switch (status) {
@@ -619,6 +689,14 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
           onClose={() => setDiceOpen(false)}
           shareAll={shareAll} onShareAll={setShareAll}
           onShare={(r) => guest!.send({ type: 'roll', roll: r })} />
+      )}
+      {remote && ready && you?.card && you.tokenId && (
+        <div className={`player-card-dock${showRelay ? ' above-relay' : ''}`}>
+          <PlayerCard card={you.card} scene={scene}
+            // Removed values go as null (undefined would vanish on the way).
+            onEdit={(patch) => guest!.send({ type: 'token-edit', tokenId: you.tokenId!, patch: Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === undefined ? null : v])) as Partial<Token> })}
+            onCheckpoint={() => guest!.send({ type: 'token-edit', tokenId: you.tokenId!, checkpoint: true })} />
+        </div>
       )}
       {showRelay && (
         <button type="button" id="relay-chip" className={`relay-chip${relayOpen ? ' open' : ''}`} aria-expanded={relayOpen}

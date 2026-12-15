@@ -1,5 +1,5 @@
 import type { PlayerScene, SharedRoll } from '../lib/playerView';
-import type { Camera, Ruler } from '../types';
+import type { Camera, Ruler, Token } from '../types';
 import type { MovementReach } from '../lib/renderScene';
 
 /** Messages between the DM screen and players screens. */
@@ -32,7 +32,14 @@ export type SyncMessage =
       initiative?: { bonus: number } | null;
       /** False: the DM has hidden players' shared measurements. */
       shareRuler?: boolean;
+      /** Their token as its card shows it (DM-only fields left out). */
+      card?: Token | null;
     }
+  /**
+   * Remote play, player → DM: a change made on their token card (`checkpoint` alone = they started typing in a field:
+   * one undo step for the DM).
+   */
+  | { type: 'token-edit'; tokenId: string; patch?: Partial<Token>; checkpoint?: boolean }
   /** Remote play, DM → one player: the DM removed them from the game (they may join again). */
   | { type: 'removed' }
   /** Remote play, player → DM: the measurement they show everyone (null = none now). */

@@ -656,3 +656,15 @@ button.linkish:hover { background: none; color: var(--fg); }
   border: 1px solid rgba(245, 158, 11, .6); color: #fde68a; font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
   width: max-content; max-width: calc(100vw - 32px); }
 .slow-warning .slow-details { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+
+/* Remote play: the player's own token card (bottom-left, folds to a chip) */
+.player-card-dock { position: absolute; left: max(10px, env(safe-area-inset-left, 0px)); bottom: max(10px, env(safe-area-inset-bottom, 0px)); z-index: 5;
+  display: flex; flex-direction: column; align-items: flex-start; max-width: calc(100vw - 20px); }
+.player-card-dock.above-relay { bottom: max(52px, calc(env(safe-area-inset-bottom, 0px) + 52px)); }
+.player-card-chip { display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; border-radius: 999px; font-size: 13px;
+  background: var(--glass-strong); border: 1px solid var(--line-strong); backdrop-filter: var(--blur); max-width: 220px; }
+.player-card-chip span:not(.caret) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-card-chip .caret { color: var(--muted); font-size: 10px; }
+.panel.player-card { width: min(340px, calc(100vw - 20px)); max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); padding: 0; border: 0;
+  background: transparent; overflow-y: auto; border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+.panel.player-card section.card { background: var(--surface-2); }

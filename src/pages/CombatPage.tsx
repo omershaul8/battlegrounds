@@ -17,6 +17,7 @@ import { assignToken, assignedToken, dragTokenTo, moveBlockReason, nextTurnReach
 import { ownPlayerReach, type SharedRuler } from '../lib/playerView';
 import { exploreFogBy, privateViewsOn, tokenSight, viewerFor, type Viewer } from '../lib/privateView';
 import { squareRuler } from '../lib/rulerLabel';
+import { applyPlayerEdit, cardToken } from '../lib/playerCard';
 import RoomNotices, { type RoomNotice } from '../components/combat/RoomNotices';
 import type { SyncMessage } from '../sync/transport';
 import { PING_MS, type Ping } from '../components/PingLayer';
@@ -332,6 +333,17 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
         setPlayerRulers((map) => new Map(map).set(from.uid, { by: from.name, color: t && !t.hidden ? t.color : '#2dd4bf', ruler }));
         return;
       }
+      if (m.type === 'token-edit') {
+        // A change on their own token's card: checked, then applied like the DM's own edits.
+        if (m.checkpoint) {
+          if (assignedToken(latestScenario.current, from.name)?.id === m.tokenId) store.checkpoint();
+          return;
+        }
+        if (!m.patch || typeof m.patch !== 'object') return;
+        const patch = m.patch as Record<string, unknown>;
+        store.update((s) => applyPlayerEdit(s, from.name, m.tokenId, patch));
+        return;
+      }
       if (m.type === 'initiative') {
         const mine = assignedToken(latestScenario.current, from.name);
         if (!mine || mine.id !== m.tokenId) return;
@@ -370,7 +382,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
       }
       const entry = scenario.combat?.order.find((e) => e.tokenId === t.id);
       const initiative = entry && entry.value === null && !t.hidden ? { bonus: t.initBonus ?? 0 } : null;
-      out.set(p.uid, { type: 'you', tokenId: t.id, canMove: !why, ...(why ? { note: why } : {}), reach: ownReach, initiative, ...rulers });
+      out.set(p.uid, { type: 'you', tokenId: t.id, canMove: !why, ...(why ? { note: why } : {}), reach: ownReach, initiative, ...rulers, card: cardToken(t) });
     }
     return out;
   }, [remoteMode, room.players, scenario, visible, levels, bounds, playersReady, viewers]);
