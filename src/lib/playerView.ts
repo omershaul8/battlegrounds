@@ -124,7 +124,7 @@ export function tokensPlayersSee(s: Scenario, visible: Set<string> | null, level
   return s.tokens.filter((t) => {
     if (t.hidden) return false;
     if (viewer) {
-      if (t.id === viewer.tokenId || (viewer.allies && isParty(t))) return true;
+      if (viewer.tokenIds.includes(t.id) || (viewer.allies && isParty(t))) return true;
     } else if (fog.enabled && fog.vision && t.vision?.on) return true;
     return !tokenUnderFog(t, fog, revealed);
   });

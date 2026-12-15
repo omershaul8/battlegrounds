@@ -6,37 +6,79 @@ import { keepAbsoluteHeight, moveToken, tokenZAt } from './scenario';
 import { difficultAt, difficultCells } from './areaEffects';
 import { effectiveSpeed, reachableCells, reachFootprint } from './reach';
 import type { MovementReach } from './renderScene';
+import { isParty } from './initiative';
 
 /**
- * Remote play: players move their own token. Moves happen at once (the DM never approves them); the DM's app applies
- * the same rules as a DM drag. In combat a player moves only on their own turn.
+ * Remote play: players move their own tokens (a player may have several: their character, a companion, a familiar).
+ * Moves happen at once (the DM never approves them); the DM's app applies the same rules as a DM drag. In combat a
+ * token moves only on its turn (see moveBlockReason).
  */
 
 /** Player names are matched trimmed and in any case. */
 export const playerKey = (name: string) => name.trim().toLowerCase();
 
-/** The token the DM gave this player, if it still exists. */
-export function assignedToken(s: Scenario, name: string): Token | null {
-  const id = s.players?.assign?.[playerKey(name)];
-  return (id && s.tokens.find((t) => t.id === id)) || null;
+/** Token ids of an assignment (older saves hold a single id). */
+const idsOf = (v: string | string[] | undefined): string[] => (Array.isArray(v) ? v : v ? [v] : []);
+
+/** The tokens the DM gave this player (that still exist), in the order given. */
+export function assignedTokens(s: Scenario, name: string): Token[] {
+  const ids = idsOf(s.players?.assign?.[playerKey(name)]);
+  return ids.map((id) => s.tokens.find((t) => t.id === id)).filter((t): t is Token => !!t);
 }
 
-/** Gives a player a token (null takes it away). Each token belongs to at most one player. */
-export function assignToken(s: Scenario, name: string, tokenId: string | null): Scenario {
+/** Whether this token is one of this player's. */
+export function ownsToken(s: Scenario, name: string, tokenId: string): Token | null {
+  return assignedTokens(s, name).find((t) => t.id === tokenId) ?? null;
+}
+
+/** The player's main token: their first party member, else their first token. */
+export function mainToken(tokens: Token[]): Token | null {
+  return tokens.find(isParty) ?? tokens[0] ?? null;
+}
+
+/** Gives a player a token as well as the ones they have. Each token belongs to at most one player. */
+export function assignToken(s: Scenario, name: string, tokenId: string): Scenario {
   const key = playerKey(name);
-  const assign: Record<string, string> = {};
-  for (const [k, v] of Object.entries(s.players?.assign ?? {})) if (k !== key && v !== tokenId) assign[k] = v;
-  if (tokenId) assign[key] = tokenId;
+  const assign: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(s.players?.assign ?? {})) {
+    const ids = idsOf(v).filter((id) => id !== tokenId);
+    if (ids.length) assign[k] = ids;
+  }
+  assign[key] = [...(assign[key] ?? []), tokenId];
   return { ...s, players: { ...DEFAULT_PLAYERS, ...s.players, assign } };
 }
 
-/** Why this player can't move this token right now, or null if they can. */
+/** Takes one token away from a player. */
+export function unassignToken(s: Scenario, name: string, tokenId: string): Scenario {
+  const key = playerKey(name);
+  const assign: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(s.players?.assign ?? {})) {
+    const ids = k === key ? idsOf(v).filter((id) => id !== tokenId) : idsOf(v);
+    if (ids.length) assign[k] = ids;
+  }
+  return { ...s, players: { ...DEFAULT_PLAYERS, ...s.players, assign } };
+}
+
+/** The player whose token this is (their key), if any. */
+export function tokenPlayer(s: Scenario, tokenId: string): string | null {
+  for (const [k, v] of Object.entries(s.players?.assign ?? {})) if (idsOf(v).includes(tokenId)) return k;
+  return null;
+}
+
+/**
+ * Why this player can't move this token right now, or null if they can. In combat a token in the turn order moves
+ * on its own turn; one that isn't in it (a familiar, a companion) moves during the turn of another of their tokens.
+ */
 export function moveBlockReason(s: Scenario, name: string, tokenId: string): string | null {
-  const t = assignedToken(s, name);
-  if (!t || t.id !== tokenId) return 'This isn’t your token.';
+  const t = ownsToken(s, name, tokenId);
+  if (!t) return 'This isn’t your token.';
   if (s.players?.playersMove === false) return 'The DM has paused moving.';
   if (t.hidden) return 'Your token is hidden right now.';
-  if (s.combat && s.combat.turn !== t.id) return 'Wait for your turn.';
+  if (s.combat) {
+    const inOrder = s.combat.order.some((e) => e.tokenId === t.id);
+    const ok = inOrder ? s.combat.turn === t.id : !!s.combat.turn && !!ownsToken(s, name, s.combat.turn);
+    if (!ok) return 'Wait for your turn.';
+  }
   return null;
 }
 

@@ -274,8 +274,8 @@ export interface PlayersSettings {
   showElevation?: boolean;
   /** Show the active creature's movement range on the players screen. Absent = true. */
   showReach?: boolean;
-  /** Remote play: which token each player moves, by player name (trimmed, lower case) → token id. */
-  assign?: Record<string, string>;
+  /** Remote play: the tokens each player moves, by player name (trimmed, lower case) → token ids (older saves: one id). */
+  assign?: Record<string, string | string[]>;
   /** Remote play: players may drag their own token. Absent = true. */
   playersMove?: boolean;
   /** Remote play with token vision: each player sees only what their own character sees. Absent = true. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_GRID, type Scenario, type Token } from '../types';
 import { newToken } from './scenario';
-import { exploreFogBy, privateViewsOn, tokenSight, viewerFor } from './privateView';
+import { exploreFogBy, eyeTokens, privateViewsOn, tokenSight, viewerFor } from './privateView';
 import { toPlayerScene, tokensPlayersSee } from './playerView';
 import { squareRuler } from './rulerLabel';
 
@@ -24,9 +24,10 @@ const base = (p: Partial<Scenario> = {}): Scenario => ({
   fog: { enabled: true, vision: true, revealed: [] },
   ...p,
 });
-const viewerOf = (s: Scenario, id: string | null) => {
-  const t = id ? s.tokens.find((x) => x.id === id)! : null;
-  return viewerFor(s, id, t ? tokenSight(s, t, B, null) : null);
+const viewerOf = (s: Scenario, id: string | null, more: string[] = [], selected: string | null = null) => {
+  const mine = [id, ...more].filter((x): x is string => !!x).map((x) => s.tokens.find((t) => t.id === x)!);
+  const eyes = eyeTokens(mine, selected);
+  return viewerFor(s, mine, eyes, new Map(eyes.map((t) => [t.id, tokenSight(s, t, B, null)])));
 };
 const names = (s: Scenario, id: string | null) =>
   toPlayerScene(s, { ruler: null, camera: null, viewer: viewerOf(s, id) }).tokens.map((t) => t.id).sort();
@@ -89,6 +90,19 @@ describe('private views', () => {
     expect(names(s, 'Cy')).toEqual(['Cy', 'GobL']);
     const hidden = { ...s, tokens: [tok('Cy', 2, 5, { hidden: true }), tok('GobL', 5, 5)] };
     expect(tokensPlayersSee(hidden, null, null, viewerOf(hidden, 'Cy'))).toEqual([]);
+  });
+
+  it('add what a companion sees, but only the selected one of two player characters', () => {
+    // A wolf (not a player character) in Bo's room, owned by Ana.
+    const s = base({ tokens: [...base().tokens, tok('Wolf', 13, 5, { party: false, color: '#16a34a' })] });
+    const sc = (v: ReturnType<typeof viewerOf>) => toPlayerScene(s, { ruler: null, camera: null, viewer: v }).tokens.map((t) => t.id).sort();
+    expect(sc(viewerOf(s, 'Ana', ['Wolf']))).toEqual(['Ana', 'Bo', 'GobL', 'GobR', 'Wolf']);
+    // Ana also plays Bo: she sees through the one she has selected.
+    expect(sc(viewerOf(s, 'Ana', ['Bo'], 'Ana'))).toEqual(['Ana', 'Bo', 'GobL']);
+    expect(sc(viewerOf(s, 'Ana', ['Bo'], 'Bo'))).toEqual(['Ana', 'Bo', 'GobR', 'Wolf']);
+    // Memories of all her eyes are combined.
+    const fog = exploreFogBy(s.fog!, new Map([['Wolf', new Set(['16,1'])], ['Ana', new Set(['1,1'])]]));
+    expect(viewerOf({ ...s, fog }, 'Ana', ['Wolf']).explored.sort()).toEqual(['16,1', '1,1'].sort());
   });
 });
 

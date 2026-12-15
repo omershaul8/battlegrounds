@@ -21,9 +21,10 @@ import { perfOn, perfTime } from '../lib/perf';
 import { registerMapFile } from '../lib/draw';
 import RollCards from '../components/RollCards';
 import DiceTray from '../components/combat/DiceTray';
-import { rollInitiative } from '../lib/initiative';
+import { isParty, rollInitiative } from '../lib/initiative';
 import PingLayer, { PING_MS, holdToPing, type Ping } from '../components/PingLayer';
 import type { GuestStatus, RoomGuest } from '../sync/room';
+import type { OwnToken } from '../sync/transport';
 import type { SyncMessage } from '../sync/transport';
 import { formatRoomCode } from '../sync/roomCode';
 import { fakeRoom } from '../sync/connect';
@@ -41,8 +42,12 @@ interface CanvasProps {
   look?: { camera: Camera; n: number } | null;
   /** "Fit": the whole map as large as the screen allows (n changes each time it's pressed). */
   fitN?: number;
-  /** Remote: the player's own token (from the DM), which they may drag when `canMove`. */
-  own?: Extract<SyncMessage, { type: 'you' }> | null;
+  /** Remote: the player's own tokens (from the DM); each may be dragged when its `canMove`. */
+  mine?: OwnToken[];
+  /** Remote: the token they are working with (its off-turn range is drawn). */
+  selected?: string | null;
+  /** Remote: they pressed one of their tokens. */
+  onSelect?: (tokenId: string) => void;
   /** Remote: dragging their token to a square (`start` = a new move). */
   onMove?: (tokenId: string, x: number, y: number, start: boolean) => void;
   /** Remote: why they can't move right now ("Wait for your turn."). */
@@ -61,7 +66,7 @@ interface CanvasProps {
   myName?: string;
 }
 
-function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN = 0, own, onMove, onNote, pings = [], onPing, measure = false, myRuler = null, myColor = '#2dd4bf', onRuler, myName }: CanvasProps) {
+function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN = 0, mine = [], selected = null, onSelect, onMove, onNote, pings = [], onPing, measure = false, myRuler = null, myColor = '#2dd4bf', onRuler, myName }: CanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const local = useViewport(canvasRef, image);
   const mapReady = useMapReady();
@@ -146,6 +151,7 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
       ...(scene.rulers ?? []).filter((r) => r.by !== myName),
       ...(myRuler ? [{ by: 'You', color: myColor, ruler: squareRuler(myRuler, scene) }] : []),
     ];
+    const own = mine.find((t) => t.id === selected);
     drawScene(canvasRef.current!, { ...scene, tokens, extraRulers, ownReach: own?.reach ?? null, activeToken: scene.initiative?.active ?? null }, {
       image,
       view,
@@ -158,7 +164,7 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
       hoverToken: hover ?? scene.focusToken ?? null,
     });
     if (perfOn) perfTime('players frame draw', performance.now() - t0);
-  }, [mapReady, scene, image, view.x, view.y, view.scale, w, h, tplCells, imgTick, hover, dragPos, own?.reach, myRuler, myColor, myName]);
+  }, [mapReady, scene, image, view.x, view.y, view.scale, w, h, tplCells, imgTick, hover, dragPos, mine, selected, myRuler, myColor, myName]);
 
   // Press and hold: ping that spot (cancels the press's drag).
   const pingRef = useRef({ onPing, gridAt: (_x: number, _y: number): Point => ({ x: 0, y: 0 }) });
@@ -211,8 +217,8 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
       style={{
         cursor: measure ? 'crosshair'
           // Over their own token (or dragging it) when they may move it.
-          : own?.canMove && own.tokenId && (hover === own.tokenId || dragPos?.id === own.tokenId) ? 'move'
-          : following && !onUnfollow && !own?.canMove ? 'default' : 'grab',
+          : mine.some((o) => o.canMove && (o.id === hover || o.id === dragPos?.id)) ? 'move'
+          : following && !onUnfollow ? 'default' : 'grab',
       }}
       onWheelCapture={() => {
         takeOver();
@@ -231,9 +237,12 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
           return;
         }
         // Their own token: drag it (it doesn't stop following the DM's view).
-        if (own?.tokenId && pointers.current.size === 0 && tokenUnder(e.clientX, e.clientY) === own.tokenId) {
+        const under = pointers.current.size === 0 ? tokenUnder(e.clientX, e.clientY) : null;
+        const own = under ? mine.find((o) => o.id === under) : undefined;
+        if (own) {
+          onSelect?.(own.id);
           if (own.canMove) {
-            const t = scene.tokens.find((o) => o.id === own.tokenId)!;
+            const t = scene.tokens.find((o) => o.id === own.id)!;
             const g = gridAt(e.clientX, e.clientY);
             (e.target as Element).setPointerCapture(e.pointerId);
             tokenDrag.current = { id: t.id, grab: { x: g.x - t.x, y: g.y - t.y }, last: null };
@@ -343,8 +352,11 @@ const CARD_KEY = 'battlegrounds:playerCard';
  * Remote play: the player's own token card (the DM's card without the DM-only settings), folded to a chip in the
  * bottom-left corner. Changes go to the DM's app, which checks and applies them; they show here at once.
  */
-function PlayerCard({ card, scene, onEdit, onCheckpoint }: {
+function PlayerCard({ card, all, onPick, scene, onEdit, onCheckpoint }: {
   card: Token;
+  /** All the player's tokens (a tab each when there are several). */
+  all: Token[];
+  onPick: (tokenId: string) => void;
   scene: PlayerScene;
   onEdit: (patch: Partial<Token>) => void;
   onCheckpoint: () => void;
@@ -389,12 +401,24 @@ function PlayerCard({ card, scene, onEdit, onCheckpoint }: {
       <button type="button" id="player-card-chip" className="player-card-chip" onClick={() => setOpen(true)} title="Show your token's card">
         <TokenGlyph icon={token.icon} color={token.color} size={20} />
         <span>{token.name || 'Your token'}</span>
+        {all.length > 1 && <span className="more">+{all.length - 1}</span>}
         <span className="caret" aria-hidden="true">▸</span>
       </button>
     );
   }
   return (
     <div className="panel player-card" id="player-card">
+      {all.length > 1 && (
+        <div className="player-card-tabs" role="tablist" aria-label="Your tokens">
+          {all.map((t) => (
+            <button key={t.id} type="button" role="tab" aria-selected={t.id === card.id} className={t.id === card.id ? 'active' : ''}
+              onClick={() => onPick(t.id)} title={t.name}>
+              <TokenGlyph icon={t.icon} color={t.color} size={16} />
+              <span>{t.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <TokenCard token={token} world={scene} split player change={edit} edit={edit}
         setElevation={(ft) => edit({ elevation: ft })}
         trackEdit={{ onFocus: onCheckpoint, onBlur: () => {} }}
@@ -439,6 +463,19 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
   const [look, setLook] = useState<{ camera: Camera; n: number } | null>(null);
   const [fitN, setFitN] = useState(0);
   const [you, setYou] = useState<Extract<SyncMessage, { type: 'you' }> | null>(null);
+  // The player's tokens, and the one they are working with (their card, dice, pings; which character they see through).
+  const mine = useMemo(() => you?.tokens ?? [], [you]);
+  const [picked, setPicked] = useState<string | null>(null);
+  const current = mine.find((t) => t.id === picked) ?? mine.find((t) => isParty(t.card)) ?? mine[0] ?? null;
+  const currentId = current?.id ?? null;
+  /** Roll initiative for the selected token if its place is empty, else for the first of theirs that needs one. */
+  const rollFor = current?.initiative ? current : mine.find((t) => t.initiative) ?? null;
+  // Tell the DM which token they're working with (it decides which of their characters they see through), again
+  // after linking up again.
+  const linkedNow = guestStatus === 'direct' || guestStatus === 'relay';
+  useEffect(() => {
+    if (guest && linkedNow && currentId) guest.send({ type: 'select', tokenId: currentId });
+  }, [guest, linkedNow, currentId]);
   const [pings, setPings] = useState<Ping[]>([]);
   const [diceOpen, setDiceOpen] = useState(false);
   /** Rolls stay on this screen unless the player shows them (or turns on Show everyone). */
@@ -626,19 +663,18 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
       {ready && (
         <PlayersCanvas image={image} scene={scene} followDm={remote ? followDm : true}
           onUnfollow={remote ? () => setFollowDm(false) : undefined} look={remote ? look : null} fitN={fitN}
-          own={remote ? you : null}
+          mine={remote ? mine : []} selected={currentId} onSelect={setPicked}
           onMove={(tokenId, x, y, start) => guest?.send({ type: 'move', tokenId, x, y, ...(start ? { start } : {}) })}
           onNote={(text) => setNote((n) => ({ text, n: (n?.n ?? 0) + 1 }))}
           pings={pings}
           measure={remote && measure}
           myRuler={myRuler}
-          myColor={scene.tokens.find((t) => t.id === you?.tokenId)?.color ?? '#2dd4bf'}
+          myColor={current?.card.color ?? '#2dd4bf'}
           myName={guest?.name}
           onRuler={remote ? onRuler : undefined}
           onPing={remote ? (x, y) => {
             const id = Date.now() + Math.random();
-            const own = scene.tokens.find((t) => t.id === you?.tokenId);
-            showPing({ id, x, y, by: guest!.name, color: own?.color ?? '#2dd4bf' });
+            showPing({ id, x, y, by: guest!.name, color: current?.card.color ?? '#2dd4bf' });
             guest!.send({ type: 'ping', id, x, y });
           } : undefined} />
       )}
@@ -667,35 +703,35 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
       {ready && status === 'live' && (
         remote && guestStatus === 'reconnecting'
           ? <span className="players-badge lost" role="status">Reconnecting…</span>
-          : <span className="players-badge">{remote ? [guest!.name, scene.tokens.find((t) => t.id === you?.tokenId)?.name].filter(Boolean).join(' · ') : 'Players view'}</span>
+          : <span className="players-badge">{remote ? [guest!.name, current?.card.name].filter(Boolean).join(' · ') : 'Players view'}</span>
       )}
       {ready && scene.initiative && scene.initiative.entries.length > 0 && <TurnStrip initiative={scene.initiative} />}
       {ready && <RollCards rolls={scene.rolls} />}
       {note && <div className="players-note" role="status" key={note.n}>{note.text}</div>}
-      {remote && ready && you?.initiative && you.tokenId && (
+      {remote && ready && rollFor?.initiative && (
         <button type="button" id="roll-initiative" className="players-init primary" onClick={() => {
-          const r = rollInitiative(you.initiative!.bonus);
-          guest!.send({ type: 'initiative', tokenId: you.tokenId!, total: r.total, text: r.text });
-          if (shareAll) guest!.send({ type: 'roll', roll: { id: Date.now(), tokenId: you.tokenId!, result: r.result } });
-          setNote((n) => ({ text: `Initiative: ${r.total} (${r.text})`, n: (n?.n ?? 0) + 1 }));
+          const r = rollInitiative(rollFor.initiative!.bonus);
+          guest!.send({ type: 'initiative', tokenId: rollFor.id, total: r.total, text: r.text });
+          if (shareAll) guest!.send({ type: 'roll', roll: { id: Date.now(), tokenId: rollFor.id, result: r.result } });
+          setNote((n) => ({ text: `Initiative${mine.length > 1 ? ` for ${rollFor.card.name}` : ''}: ${r.total} (${r.text})`, n: (n?.n ?? 0) + 1 }));
         }}>
-          Roll initiative · d20{you.initiative.bonus ? (you.initiative.bonus > 0 ? ` + ${you.initiative.bonus}` : ` − ${-you.initiative.bonus}`) : ''}
+          Roll initiative{mine.length > 1 ? ` for ${rollFor.card.name}` : ''} · d20{rollFor.initiative.bonus ? (rollFor.initiative.bonus > 0 ? ` + ${rollFor.initiative.bonus}` : ` − ${-rollFor.initiative.bonus}`) : ''}
         </button>
       )}
       {remote && ready && diceOpen && (
         <DiceTray player split
-          who={scene.tokens.find((t) => t.id === you?.tokenId)?.name}
-          whoId={you?.tokenId ?? undefined}
+          who={current?.card.name}
+          whoId={currentId ?? undefined}
           onClose={() => setDiceOpen(false)}
           shareAll={shareAll} onShareAll={setShareAll}
           onShare={(r) => guest!.send({ type: 'roll', roll: r })} />
       )}
-      {remote && ready && you?.card && you.tokenId && (
+      {remote && ready && current && (
         <div className={`player-card-dock${showRelay ? ' above-relay' : ''}`}>
-          <PlayerCard card={you.card} scene={scene}
+          <PlayerCard key={current.id} card={current.card} all={mine.map((t) => t.card)} onPick={setPicked} scene={scene}
             // Removed values go as null (undefined would vanish on the way).
-            onEdit={(patch) => guest!.send({ type: 'token-edit', tokenId: you.tokenId!, patch: Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === undefined ? null : v])) as Partial<Token> })}
-            onCheckpoint={() => guest!.send({ type: 'token-edit', tokenId: you.tokenId!, checkpoint: true })} />
+            onEdit={(patch) => guest!.send({ type: 'token-edit', tokenId: current.id, patch: Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === undefined ? null : v])) as Partial<Token> })}
+            onCheckpoint={() => guest!.send({ type: 'token-edit', tokenId: current.id, checkpoint: true })} />
         </div>
       )}
       {showRelay && (

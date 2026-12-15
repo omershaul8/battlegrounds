@@ -13,13 +13,13 @@ import { PlayersSettings, PlayersStrip } from '../components/combat/PlayersPanel
 import SettingsDrawer, { type SettingsTab } from '../components/combat/SettingsDrawer';
 import { usePlayersBroadcast } from '../hooks/usePlayersBroadcast';
 import { useRemoteRoom } from '../hooks/useRemoteRoom';
-import { assignToken, assignedToken, dragTokenTo, moveBlockReason, nextTurnReach } from '../lib/playerMoves';
+import { assignToken, assignedTokens, dragTokenTo, mainToken, moveBlockReason, nextTurnReach, ownsToken, unassignToken } from '../lib/playerMoves';
 import { ownPlayerReach, type SharedRuler } from '../lib/playerView';
-import { exploreFogBy, privateViewsOn, tokenSight, viewerFor, type Viewer } from '../lib/privateView';
+import { exploreFogBy, eyeTokens, privateViewsOn, tokenSight, viewerFor, type Viewer } from '../lib/privateView';
 import { squareRuler } from '../lib/rulerLabel';
 import { applyPlayerEdit, cardToken } from '../lib/playerCard';
 import RoomNotices, { type RoomNotice } from '../components/combat/RoomNotices';
-import type { SyncMessage } from '../sync/transport';
+import type { OwnToken, SyncMessage } from '../sync/transport';
 import { PING_MS, type Ping } from '../components/PingLayer';
 import type { Mode } from '../lib/settings';
 import { BRUSH_SIZES, NO_FOG, mapCellBounds } from '../lib/fog';
@@ -168,12 +168,13 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
 
   // Private views (remote play): each player sees what their own token sees and remembers what it has seen.
   const privateOn = privateViewsOn(scenario, remoteMode);
+  // The token each player is working with (they tell us), which decides which of their characters they see through.
+  const [selectedBy, setSelectedBy] = useState<Record<string, string>>({});
   const sights = useMemo(() => {
     const out = new Map<string, ReturnType<typeof tokenSight>>();
     if (!privateOn) return out;
     for (const p of room.players) {
-      const t = assignedToken(scenario, p.name);
-      if (t && !out.has(t.id)) out.set(t.id, tokenSight(scenario, t, bounds, levels));
+      for (const t of assignedTokens(scenario, p.name)) if (!out.has(t.id)) out.set(t.id, tokenSight(scenario, t, bounds, levels));
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -191,12 +192,12 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     if (!privateOn) return null;
     const m = new Map<string, Viewer>();
     for (const p of room.players) {
-      const t = assignedToken(scenario, p.name);
-      m.set(p.uid, viewerFor(scenario, t?.id ?? null, t ? sights.get(t.id) ?? null : null));
+      const mine = assignedTokens(scenario, p.name);
+      m.set(p.uid, viewerFor(scenario, mine, eyeTokens(mine, selectedBy[p.uid] ?? null), sights));
     }
     return m;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [privateOn, room.players, sights, scenario.fog?.exploredBy, scenario.players]);
+  }, [privateOn, room.players, sights, scenario.fog?.exploredBy, scenario.players, selectedBy]);
 
   // Movement range of the creature whose turn it is, when it has a speed: what it can still reach this turn.
   const reach = useMemo<MovementReach | null>(() => {
@@ -267,7 +268,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     if (!host) return;
     return host.onPlayerEvent((e) => {
       if (e.kind === 'left' || e.kind === 'lost') dropRuler(e.player.uid);
-      const noToken = e.kind === 'joined' && !assignedToken(latestScenario.current, e.player.name);
+      const noToken = e.kind === 'joined' && !assignedTokens(latestScenario.current, e.player.name).length;
       const n: RoomNotice = { id: Date.now() + Math.random(), kind: e.kind, name: e.player.name, ...(noToken ? { noToken } : {}) };
       setNotices((l) => [...l, n].slice(-3));
       setTimeout(() => setNotices((l) => l.filter((x) => x !== n)), 5000);
@@ -301,22 +302,29 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   pingRef.current = pingFrom;
   const rulersOnRef = useRef(playerRulersOn);
   rulersOnRef.current = playerRulersOn;
+  const selectedRef = useRef(selectedBy);
+  selectedRef.current = selectedBy;
+  /** The token a player is working with: the one they selected, else their main one. */
+  const workingToken = (s: Scenario, uid: string, name: string) => {
+    const mine = assignedTokens(s, name);
+    return mine.find((t) => t.id === selectedRef.current[uid]) ?? mainToken(mine);
+  };
   useEffect(() => {
     const host = room.host;
     if (!host) return;
     return host.onPlayerMessage((m, from) => {
       if (m.type === 'ping') {
         if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) return;
-        const t = assignedToken(latestScenario.current, from.name);
+        const t = workingToken(latestScenario.current, from.uid, from.name);
         pingRef.current(m.x, m.y, from.name, t && !t.hidden ? t.color : '#2dd4bf', m.id);
         return;
       }
       if (m.type === 'roll') {
         // A roll the player showed everyone: on the DM's screen and every player's (as the player's name or token).
-        const mine = assignedToken(latestScenario.current, from.name);
         const r = m.roll;
         if (!r?.result || !Number.isFinite(r.result.total)) return;
-        const roll: SharedRoll = { id: Date.now() + Math.random(), result: r.result, by: from.name, ...(mine && r.tokenId === mine.id ? { tokenId: mine.id } : {}) };
+        const mine = r.tokenId ? ownsToken(latestScenario.current, from.name, r.tokenId) : null;
+        const roll: SharedRoll = { id: Date.now() + Math.random(), result: r.result, by: from.name, ...(mine ? { tokenId: mine.id } : {}) };
         setSharedRolls((list) => [...list, roll].slice(-3));
         return;
       }
@@ -327,7 +335,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           dropRuler(from.uid);
           return;
         }
-        const t = assignedToken(latestScenario.current, from.name);
+        const t = workingToken(latestScenario.current, from.uid, from.name);
         const label = typeof r.label === 'string' ? r.label.slice(0, 40) : undefined;
         const ruler = { a: { x: Math.round(r.a.x), y: Math.round(r.a.y) }, b: { x: Math.round(r.b.x), y: Math.round(r.b.y) }, ...(label ? { label } : {}) };
         setPlayerRulers((map) => new Map(map).set(from.uid, { by: from.name, color: t && !t.hidden ? t.color : '#2dd4bf', ruler }));
@@ -336,7 +344,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
       if (m.type === 'token-edit') {
         // A change on their own token's card: checked, then applied like the DM's own edits.
         if (m.checkpoint) {
-          if (assignedToken(latestScenario.current, from.name)?.id === m.tokenId) store.checkpoint();
+          if (ownsToken(latestScenario.current, from.name, m.tokenId)) store.checkpoint();
           return;
         }
         if (!m.patch || typeof m.patch !== 'object') return;
@@ -344,9 +352,13 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
         store.update((s) => applyPlayerEdit(s, from.name, m.tokenId, patch));
         return;
       }
+      if (m.type === 'select') {
+        if (typeof m.tokenId !== 'string' || !ownsToken(latestScenario.current, from.name, m.tokenId)) return;
+        setSelectedBy((sel) => (sel[from.uid] === m.tokenId ? sel : { ...sel, [from.uid]: m.tokenId }));
+        return;
+      }
       if (m.type === 'initiative') {
-        const mine = assignedToken(latestScenario.current, from.name);
-        if (!mine || mine.id !== m.tokenId) return;
+        if (!ownsToken(latestScenario.current, from.name, m.tokenId)) return;
         store.change((s) => playerInitiative(s, m.tokenId, m.total, m.text));
         return;
       }
@@ -359,30 +371,28 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     });
   }, [room.host, store, dropRuler]);
 
-  // What each remote player is told about their own token: which it is, whether they may move it now, and (when it
-  // isn't their turn) a fainter range of what a full turn can reach.
+  // What each remote player is told about their tokens: which they are, whether they may move each now, and (when it
+  // isn't that token's turn) a fainter range of what a full turn can reach.
   const youFor = useMemo(() => {
     const out = new Map<string, Extract<SyncMessage, { type: 'you' }>>();
     if (!remoteMode) return out;
     const partySeen = scenario.creaturesBlock !== false ? tokensPlayersSee(scenario, visible, levels) : undefined;
     const rulers = scenario.players?.playerRulers !== false ? {} : { shareRuler: false };
     for (const p of room.players) {
-      const t = assignedToken(scenario, p.name);
-      if (!t) {
-        out.set(p.uid, { type: 'you', tokenId: null, canMove: false, ...rulers });
-        continue;
-      }
       const viewer = viewers?.get(p.uid) ?? null;
       const seen = viewer && partySeen ? tokensPlayersSee(scenario, null, levels, viewer) : partySeen;
-      const why = moveBlockReason(scenario, p.name, t.id);
-      let ownReach = null;
-      if (playersReady && scenario.combat?.turn !== t.id) {
-        const r = nextTurnReach(scenario, t, bounds, seen);
-        if (r) ownReach = ownPlayerReach(scenario, r, visible, levels, viewer);
-      }
-      const entry = scenario.combat?.order.find((e) => e.tokenId === t.id);
-      const initiative = entry && entry.value === null && !t.hidden ? { bonus: t.initBonus ?? 0 } : null;
-      out.set(p.uid, { type: 'you', tokenId: t.id, canMove: !why, ...(why ? { note: why } : {}), reach: ownReach, initiative, ...rulers, card: cardToken(t) });
+      const tokens: OwnToken[] = assignedTokens(scenario, p.name).map((t) => {
+        const why = moveBlockReason(scenario, p.name, t.id);
+        let ownReach = null;
+        if (playersReady && scenario.combat?.turn !== t.id) {
+          const r = nextTurnReach(scenario, t, bounds, seen);
+          if (r) ownReach = ownPlayerReach(scenario, r, visible, levels, viewer);
+        }
+        const entry = scenario.combat?.order.find((e) => e.tokenId === t.id);
+        const initiative = entry && entry.value === null && !t.hidden ? { bonus: t.initBonus ?? 0 } : null;
+        return { id: t.id, canMove: !why, ...(why ? { note: why } : {}), reach: ownReach, initiative, card: cardToken(t) };
+      });
+      out.set(p.uid, { type: 'you', tokens, ...rulers });
     }
     return out;
   }, [remoteMode, room.players, scenario, visible, levels, bounds, playersReady, viewers]);
@@ -785,9 +795,10 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
                 onLook: () => dmCamera.current && room.look(dmCamera.current),
                 onNewCode: room.newCode,
                 // Party members first in the list of tokens a player can be given.
-                tokens: [...scenario.tokens.filter(isParty), ...scenario.tokens.filter((t) => !isParty(t))].map((t) => ({ id: t.id, name: t.name })),
-                assignedTo: (name) => assignedToken(scenario, name)?.id ?? null,
+                tokens: [...scenario.tokens.filter(isParty), ...scenario.tokens.filter((t) => !isParty(t))].map((t) => ({ id: t.id, name: t.name, color: t.color, icon: t.icon })),
+                tokensOf: (name) => assignedTokens(scenario, name).map((t) => t.id),
                 onAssign: (name, id) => store.change((s) => assignToken(s, name, id)),
+                onUnassign: (name, id) => store.change((s) => unassignToken(s, name, id)),
                 playersMove: scenario.players?.playersMove !== false,
                 onPlayersMove: (on) => store.change((s) => ({ ...s, players: { ...DEFAULT_PLAYERS, ...s.players, playersMove: on } })),
                 onRemove: (uid) => {

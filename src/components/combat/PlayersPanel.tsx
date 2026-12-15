@@ -6,6 +6,7 @@ import { useState } from 'react';
 import type { RoomState } from '../../hooks/useRemoteRoom';
 import type { RoomPlayer } from '../../sync/room';
 import { formatRoomCode, joinLink } from '../../sync/roomCode';
+import { TokenGlyph } from './IconPicker';
 
 /** Remote play: the game room shown in the players strip. */
 export interface RemoteInfo {
@@ -18,9 +19,13 @@ export interface RemoteInfo {
   /** Replace the campaign's code (the old link stops working). */
   onNewCode: () => void;
   /** Tokens a player can be given to move (party first). */
-  tokens: { id: string; name: string }[];
-  assignedTo: (playerName: string) => string | null;
-  onAssign: (playerName: string, tokenId: string | null) => void;
+  tokens: { id: string; name: string; color: string; icon?: string }[];
+  /** The tokens this player controls (ids, in order). */
+  tokensOf: (playerName: string) => string[];
+  /** Gives the player this token as well (it leaves any other player). */
+  onAssign: (playerName: string, tokenId: string) => void;
+  /** Takes one token away from the player. */
+  onUnassign: (playerName: string, tokenId: string) => void;
   /** Players may drag their own token. */
   playersMove: boolean;
   onPlayersMove: (on: boolean) => void;
@@ -41,6 +46,33 @@ interface StripProps {
   onReady: (ready: boolean) => void;
   /** Remote players mode: the room instead of the second-window controls. */
   remote?: RemoteInfo | null;
+}
+
+/** A player's tokens as chips (× takes one away) and a "+ token" list to give them another. */
+function PlayerTokens({ info, name }: { info: RemoteInfo; name: string }) {
+  const mine = info.tokensOf(name);
+  const byId = new Map(info.tokens.map((t) => [t.id, t]));
+  return (
+    <div className="room-tokens" aria-label={`Tokens ${name} controls`}>
+      {mine.map((id) => {
+        const t = byId.get(id);
+        if (!t) return null;
+        return (
+          <span key={id} className="room-chip" title={`${name} controls ${t.name}`}>
+            <TokenGlyph icon={t.icon} color={t.color} size={16} />
+            <span className="room-chip-name">{t.name}</span>
+            <button type="button" className="room-chip-x" aria-label={`Take ${t.name} from ${name}`} onClick={() => info.onUnassign(name, id)}>×</button>
+          </span>
+        );
+      })}
+      <select className="room-token" aria-label={`Give ${name} a token`} value=""
+        title="Give this player a token to move (remembered by their name). They keep the ones they have."
+        onChange={(e) => e.target.value && info.onAssign(name, e.target.value)}>
+        <option value="">{mine.length ? '+ token' : 'Give a token…'}</option>
+        {info.tokens.filter((t) => !mine.includes(t.id)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+      </select>
+    </div>
+  );
 }
 
 const STATUS_LABEL: Record<RoomPlayer['status'], string> = { connecting: 'connecting…', direct: 'direct', relay: 'via relay' };
@@ -104,12 +136,7 @@ function RemoteRoom({ info }: { info: RemoteInfo }) {
             <span className="via" title={p.status === 'relay' ? 'Their network blocks direct links; updates go through the relay and may be slower.' : undefined}>
               {STATUS_LABEL[p.status]}
             </span>
-            <select className="room-token" aria-label={`Token ${p.name} moves`} value={info.assignedTo(p.name) ?? ''}
-              title="The token this player moves (remembered by their name)"
-              onChange={(e) => info.onAssign(p.name, e.target.value || null)}>
-              <option value="">No token</option>
-              {info.tokens.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
+            <PlayerTokens info={info} name={p.name} />
             <button type="button" className="mini x room-remove" aria-label={`Remove ${p.name}`} title={`Remove ${p.name} from the game`}
               onClick={() => setConfirmRemove(p.uid)}>×</button>
             {confirmRemove === p.uid && (

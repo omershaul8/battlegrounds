@@ -246,7 +246,7 @@ interface SceneInputs {
 
 /** The scene every players screen gets (with private views: a player's without a token). */
 function sharedScene(l: SceneInputs, camera: Camera | null): PlayerScene {
-  const viewer = l.viewers ? viewerFor(l.scenario, null, null) : null;
+  const viewer = l.viewers ? viewerFor(l.scenario, [], [], new Map()) : null;
   return toPlayerScene(l.scenario, {
     ruler: l.ruler, camera, visible: l.visible, focus: l.focus, reach: viewer ? null : l.reach, dim: l.dim, levels: l.levels,
     rolls: l.rolls, viewer, rulers: l.rulers,

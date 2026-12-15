@@ -90,6 +90,7 @@ export class Outbox {
       else if (m.type === 'heartbeat' && this.queue.some((q) => !(q instanceof Promise) && q.type === 'heartbeat')) return;
       else if (m.type === 'you') this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'you');
       else if (m.type === 'ruler') this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'ruler');
+      else if (m.type === 'select') this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'select');
       // A drag sends a square at a time; only the latest one still waiting matters (not the one that starts it).
       else if (m.type === 'move' && !m.start) this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'move' || !!q.start);
     }

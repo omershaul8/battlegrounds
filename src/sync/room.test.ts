@@ -159,7 +159,7 @@ describe('remote room', () => {
     const a = join('Ana', 'a', true);
     const b = join('Bo', 'b', true);
     await until(() => host.players().filter((p) => p.status === 'relay').length === 2);
-    host.sendTo('a', { type: 'you', tokenId: 'thalia', canMove: true });
+    host.sendTo('a', { type: 'you', tokens: [] });
     await until(() => a.got.some((m) => m.type === 'you'));
     await wait(300);
     expect(b.got.some((m) => m.type === 'you')).toBe(false);

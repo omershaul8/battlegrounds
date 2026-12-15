@@ -1,10 +1,10 @@
 import type { CreatureSize, LightSpec, Scenario, Token, TokenCondition, TokenSide } from '../types';
 import { CREATURE_SIZES, SIDE_NAMES, squaresFor } from './creatures';
 import { setTokenElevation } from './scenario';
-import { assignedToken, moveBlockReason } from './playerMoves';
+import { moveBlockReason, ownsToken } from './playerMoves';
 
 /**
- * Remote play: a player's own token card. The player sees the same card as the DM (minus the DM-only "Players screen"
+ * Remote play: a player's own token cards (one per token they control). The player sees the same card as the DM (minus the DM-only "Players screen"
  * settings) and their changes are applied by the DM's app, checked here.
  */
 
@@ -48,8 +48,8 @@ function cleanConditions(v: unknown): TokenCondition[] | undefined | null {
  * same scenario when nothing applies.
  */
 export function applyPlayerEdit(s: Scenario, playerName: string, tokenId: string, patch: Record<string, unknown>): Scenario {
-  const t = assignedToken(s, playerName);
-  if (!t || t.id !== tokenId || !patch || typeof patch !== 'object') return s;
+  const t = ownsToken(s, playerName, tokenId);
+  if (!t || !patch || typeof patch !== 'object') return s;
   let next: Token = { ...t };
   const set = <K extends keyof Token>(k: K, v: Token[K] | undefined) => {
     if (v === undefined) delete next[k];

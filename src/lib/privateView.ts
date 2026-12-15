@@ -3,21 +3,22 @@ import { DEFAULT_PLAYERS } from '../types';
 import { NO_FOG } from './fog';
 import { visibility, type CellBounds } from './vision';
 import { lightsInSight } from './lighting';
+import { isParty } from './initiative';
 
 /**
  * Remote play with private views: what one player's screen is built from. Each player sees only what their own
  * token sees now, and remembers only what it has seen.
  */
 export interface Viewer {
-  /** The player's token (null: no token yet, or it is hidden — they see only what the DM revealed by hand). */
-  tokenId: string | null;
-  /** Squares their token sees now. */
+  /** The player's tokens, always shown to them (empty: no token yet — they see only what the DM revealed by hand). */
+  tokenIds: string[];
+  /** Squares their eyes (see eyeTokens) see now. */
   visible: Set<string>;
   /** Of those, the ones seen only in dim light. */
   dim: Set<string>;
-  /** Squares their token has seen before. */
+  /** Squares their eyes have seen before. */
   explored: string[];
-  /** Lit lights their token has a line of sight to. */
+  /** Lit lights their eyes have a line of sight to. */
   lights: Set<string>;
   /** Other party members are always shown (else only while seen). */
   allies: boolean;
@@ -47,20 +48,38 @@ export function tokenSight(
   return { visible: v.visible, dim: v.dim, lights: lightsInSight(one) };
 }
 
-const NOBODY = { visible: new Set<string>(), dim: new Set<string>(), lights: new Set<string>() };
+/**
+ * Whose eyes a player sees through: all their tokens that aren't player characters (companions, familiars) and, of
+ * their player characters, only the one they have selected (or their first).
+ */
+export function eyeTokens(tokens: Token[], selected: string | null): Token[] {
+  const pcs = tokens.filter(isParty);
+  const pc = pcs.find((t) => t.id === selected) ?? pcs[0];
+  return tokens.filter((t) => !isParty(t) || t === pc);
+}
 
-/** A player's viewer from their token's sight (none = no token). */
-export function viewerFor(s: Scenario, tokenId: string | null, sight: ReturnType<typeof tokenSight> | null): Viewer {
+/** A player's viewer: their tokens, and the combined sight and memory of their eyes (`sights` by token id). */
+export function viewerFor(s: Scenario, tokens: Token[], eyes: Token[], sights: Map<string, ReturnType<typeof tokenSight>>): Viewer {
   const players = { ...DEFAULT_PLAYERS, ...s.players };
-  const sees = tokenId && sight ? sight : NOBODY;
-  return {
-    tokenId: tokenId && sight ? tokenId : null,
-    visible: sees.visible,
-    dim: sees.dim,
-    explored: tokenId && sight ? s.fog?.exploredBy?.[tokenId] ?? [] : [],
-    lights: sees.lights,
-    allies: !!players.showAllies,
-  };
+  const visible = new Set<string>();
+  const dimAny = new Set<string>();
+  const lights = new Set<string>();
+  const explored = new Set<string>();
+  for (const t of eyes) {
+    const v = sights.get(t.id);
+    if (v) {
+      v.visible.forEach((k) => visible.add(k));
+      v.dim.forEach((k) => dimAny.add(k));
+      v.lights.forEach((k) => lights.add(k));
+    }
+    s.fog?.exploredBy?.[t.id]?.forEach((k) => explored.add(k));
+  }
+  // Dim only where no eye sees it clearly.
+  const dim = new Set([...dimAny].filter((k) => !eyes.some((t) => {
+    const v = sights.get(t.id);
+    return v && v.visible.has(k) && !v.dim.has(k);
+  })));
+  return { tokenIds: tokens.map((t) => t.id), visible, dim, explored: [...explored], lights, allies: !!players.showAllies };
 }
 
 /** Adds what each token sees now to its own memory. Returns the same object when nothing is new. */

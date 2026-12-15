@@ -22,19 +22,14 @@ export type SyncMessage =
   | { type: 'dm-closed'; ended?: boolean }
   /** Remote play: "everyone look here" — players' screens pan there once. */
   | { type: 'look'; camera: Camera }
-  /**
-   * Remote play, DM → one player: the token they move (null = none yet), whether they may move it now (else `note`
-   * says why), and their own range when it isn't their turn (drawn fainter).
-   */
+  /** Remote play, DM → one player: the tokens they control (none yet = empty), and whether shared measuring is allowed. */
   | {
-      type: 'you'; tokenId: string | null; canMove: boolean; note?: string; reach?: MovementReach | null;
-      /** In combat and their initiative isn't in yet: roll d20 + this bonus. */
-      initiative?: { bonus: number } | null;
+      type: 'you'; tokens: OwnToken[];
       /** False: the DM has hidden players' shared measurements. */
       shareRuler?: boolean;
-      /** Their token as its card shows it (DM-only fields left out). */
-      card?: Token | null;
     }
+  /** Remote play, player → DM: the token they are working with now (decides which character they see through). */
+  | { type: 'select'; tokenId: string }
   /**
    * Remote play, player → DM: a change made on their token card (`checkpoint` alone = they started typing in a field:
    * one undo step for the DM).
@@ -52,6 +47,20 @@ export type SyncMessage =
   | { type: 'initiative'; tokenId: string; total: number; text: string }
   /** Remote play, player → DM: drag my token to this square. `start` begins a new move (one undo step for the DM). */
   | { type: 'move'; tokenId: string; x: number; y: number; start?: boolean };
+
+/** One of a remote player's tokens, as the DM tells them about it. */
+export interface OwnToken {
+  id: string;
+  /** They may move it now; else `note` says why. */
+  canMove: boolean;
+  note?: string;
+  /** Its range when it can't move now (drawn fainter). */
+  reach?: MovementReach | null;
+  /** In combat and its initiative isn't in yet: roll d20 + this bonus. */
+  initiative?: { bonus: number } | null;
+  /** The token as its card shows it (DM-only fields left out). */
+  card: Token;
+}
 
 /** How screens talk. Phase 1 uses a BroadcastChannel; remote play will add a network transport. */
 export interface Transport {

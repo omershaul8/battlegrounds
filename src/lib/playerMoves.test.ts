@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignToken, assignedToken, dragTokenTo, moveBlockReason, nextTurnReach } from './playerMoves';
+import { assignToken, assignedTokens, dragTokenTo, mainToken, moveBlockReason, nextTurnReach, unassignToken } from './playerMoves';
 import { newToken } from './scenario';
 import { ownPlayerReach } from './playerView';
 import { DEFAULT_GRID, type Scenario, type Token } from '../types';
@@ -16,14 +16,33 @@ const base = (p: Partial<Scenario> = {}): Scenario => ({
 const bounds = { x0: 0, y0: 0, x1: 20, y1: 20 };
 
 describe('remote players moving their own token', () => {
-  it('assigns tokens by player name, one player per token', () => {
-    let s = assignToken(base(), '  Ana ', 'thalia');
-    expect(assignedToken(s, 'ana')?.id).toBe('thalia');
+  it('assigns tokens by player name: adding keeps the others, each token has one player', () => {
+    const ids = (s: Scenario, n: string) => assignedTokens(s, n).map((t) => t.id);
+    let s = assignToken(base({ tokens: [tok('thalia', 2, 2), tok('bram', 5, 5), tok('wolf', 3, 2, { party: false, color: '#16a34a' })] }), '  Ana ', 'thalia');
+    s = assignToken(s, 'ana', 'wolf');
+    expect(ids(s, 'ANA')).toEqual(['thalia', 'wolf']);
+    expect(mainToken(assignedTokens(s, 'Ana'))?.id).toBe('thalia');
     s = assignToken(s, 'Bo', 'thalia'); // the token moves to Bo
-    expect(assignedToken(s, 'Ana')).toBeNull();
-    expect(assignedToken(s, 'BO')?.id).toBe('thalia');
-    s = assignToken(s, 'Bo', null);
-    expect(assignedToken(s, 'Bo')).toBeNull();
+    expect(ids(s, 'Ana')).toEqual(['wolf']);
+    expect(ids(s, 'BO')).toEqual(['thalia']);
+    s = unassignToken(s, 'Bo', 'thalia');
+    expect(ids(s, 'Bo')).toEqual([]);
+    // Older saves hold one id per player.
+    const old = { ...base(), players: { followDm: true, shareRuler: true, shareTrails: true, assign: { ana: 'bram' } } };
+    expect(ids(old, 'Ana')).toEqual(['bram']);
+  });
+
+  it('moves a token that is not in the turn order on the turn of another of the player\'s tokens', () => {
+    let s = base({ tokens: [tok('thalia', 2, 2), tok('bram', 5, 5), tok('wolf', 3, 2, { party: false })] });
+    s = assignToken(assignToken(s, 'Ana', 'thalia'), 'Ana', 'wolf');
+    s = { ...s, combat: { round: 1, turn: 'thalia', order: [{ tokenId: 'thalia', value: 12 }, { tokenId: 'bram', value: 15 }] } };
+    expect(moveBlockReason(s, 'Ana', 'wolf')).toBeNull();
+    s = { ...s, combat: { ...s.combat!, turn: 'bram' } };
+    expect(moveBlockReason(s, 'Ana', 'wolf')).toBe('Wait for your turn.');
+    // A token in the order still waits for its own turn.
+    s = assignToken(s, 'Ana', 'bram');
+    s = { ...s, combat: { ...s.combat!, turn: 'thalia' } };
+    expect(moveBlockReason(s, 'Ana', 'bram')).toBe('Wait for your turn.');
   });
 
   it('lets a player move only their own token, and only on their turn in combat', () => {
