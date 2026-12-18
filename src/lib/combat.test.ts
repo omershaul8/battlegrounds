@@ -79,6 +79,12 @@ describe('templates', () => {
     expect(new Set(edge.map(key))).toEqual(new Set(['0,0', '1,0', '0,1', '1,1', '0,2', '1,2']));
   });
 
+  it('cone includes the squares along its slanted sides (a quarter covered)', () => {
+    const cells = cellsInTemplate(tpl({ kind: 'cone', sizeFt: 15, angle: 0, origin: { x: 0, y: 0.5 } }));
+    expect(new Set(cells.map(key))).toEqual(new Set(['0,0', '1,-1', '1,0', '1,1', '2,-1', '2,0', '2,1']));
+    expect(cellsInTemplate(tpl({ kind: 'cone', sizeFt: 30, angle: 0, origin: { x: 0, y: 0.5 } }))).toHaveLength(24);
+  });
+
   it('cube flips into the dragged quadrant', () => {
     const cells = cellsInTemplate(tpl({ kind: 'cube', sizeFt: 10, angle: 225 }));
     expect(new Set(cells.map(key))).toEqual(new Set(['-1,-1', '-2,-1', '-1,-2', '-2,-2']));
@@ -98,8 +104,8 @@ describe('templates', () => {
 
   it('cone widens with distance', () => {
     const s = new Set(cellsInTemplate(tpl({ kind: 'cone', sizeFt: 15, origin: { x: 0, y: 0.5 } })).map(key));
-    for (const k of ['1,0', '2,0', '2,1', '2,-1']) expect(s.has(k)).toBe(true);
-    for (const k of ['1,1', '1,-1', '3,0', '-1,0']) expect(s.has(k)).toBe(false);
+    for (const k of ['1,0', '2,0', '2,1', '2,-1', '1,1', '1,-1']) expect(s.has(k)).toBe(true);
+    for (const k of ['0,1', '0,-1', '3,0', '-1,0']) expect(s.has(k)).toBe(false);
   });
 });
 

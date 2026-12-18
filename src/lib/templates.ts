@@ -40,7 +40,8 @@ export function containsPoint(t: Template, q: Point): boolean {
 }
 
 /**
- * Squares affected by a template: those at least half covered by its shape. A cube counts each direction on its own
+ * Squares affected by a template: those at least half covered by its shape (a cone: at least a quarter). A cube
+ * counts each direction on its own
  * (at least half of the square's width and half of its height), so its corner squares count like its edge squares.
  */
 export function cellsInTemplate(t: Template): Cell[] {
@@ -57,7 +58,10 @@ export function cellsInTemplate(t: Template): Cell[] {
     }
     return out;
   }
-  const need = (SAMPLES * SAMPLES) / 2;
+  // Cones count squares at least a quarter covered: the squares along their slanted sides (like a cube's corner
+  // squares) are a quarter covered and belong to the cone. Other shapes: at least half. (A small margin keeps
+  // squares exactly a quarter covered in, whatever the sampling.)
+  const need = t.kind === 'cone' ? (SAMPLES * SAMPLES) / 4 - 1 : (SAMPLES * SAMPLES) / 2;
   for (let cy = Math.floor(o.y - n) - 1; cy <= Math.ceil(o.y + n); cy++) {
     for (let cx = Math.floor(o.x - n) - 1; cx <= Math.ceil(o.x + n); cx++) {
       let count = 0;
