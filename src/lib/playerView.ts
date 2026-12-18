@@ -6,6 +6,7 @@ import { isParty } from './initiative';
 import type { MovementReach } from './renderScene';
 import type { RollResult } from './dice';
 import type { Viewer } from './privateView';
+import type { PlayerMeasure } from './measures';
 
 /** Everything the players screen needs to draw, with DM-only information removed. */
 export interface PlayerScene {
@@ -33,15 +34,15 @@ export interface PlayerScene {
   lights?: MapLight[];
   /** Dice rolls the DM chose to show players, newest last. */
   rolls?: PlayerRoll[];
-  /** Remote play: measurements players chose to show everyone (with the label already worked out). */
-  rulers?: SharedRuler[];
+  /** Remote play: measurements players chose to show everyone. */
+  measures?: SharedMeasure[];
 }
 
-/** A player's measurement shown to everyone. */
-export interface SharedRuler {
+/** A player's measurement shown to everyone (each screen labels it with what it knows). */
+export interface SharedMeasure {
   by: string;
   color: string;
-  ruler: Ruler;
+  measure: PlayerMeasure;
 }
 
 /** A roll the DM shared (DM side): the full result and who rolled it. */
@@ -144,7 +145,7 @@ export function toPlayerScene(
     /** Remote play, private views: build the scene for this one player. */
     viewer?: Viewer | null;
     /** Players' measurements shown to everyone. */
-    rulers?: SharedRuler[] | null;
+    measures?: SharedMeasure[] | null;
   },
 ): PlayerScene {
   const players = { ...DEFAULT_PLAYERS, ...s.players };
@@ -225,7 +226,7 @@ export function toPlayerScene(
     ...(ui.rolls?.length ? { rolls: ui.rolls.map((r) => toPlayerRoll(r, s.tokens)) } : {}),
     ...(fog.enabled && fog.vision && dimIn?.size ? { dimCells: [...dimIn] } : {}),
     ...(lights?.length ? { lights } : {}),
-    ...(ui.rulers?.length ? { rulers: ui.rulers } : {}),
+    ...(ui.measures?.length ? { measures: ui.measures } : {}),
   };
 }
 

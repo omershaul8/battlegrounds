@@ -1,10 +1,8 @@
 import { perfCount } from '../lib/perf';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CombatCanvas, { type CombatApi, type FogMode, type LightMode, type MeasureMode, type PaintLight, type Ruler, type Selection, type TemplateDraft, type Tool, type WallMode } from '../components/combat/CombatCanvas';
-import { heightDiffLabel, straightLineFt, tokenDistanceFt, tokenGap, tokenZ } from '../lib/elevation';
 import { coverFromWalls, COVER_LABEL } from '../lib/cover';
 import { setTokenElevation } from '../lib/scenario';
-import { newToken } from '../lib/scenario';
 import { exploreFog, visibility } from '../lib/vision';
 import { lightLevels, lightsEnteredBy } from '../lib/lighting';
 import { isParty, nextTurn, playerInitiative, prevTurn, skipHidden } from '../lib/initiative';
@@ -14,9 +12,10 @@ import SettingsDrawer, { type SettingsTab } from '../components/combat/SettingsD
 import { usePlayersBroadcast } from '../hooks/usePlayersBroadcast';
 import { useRemoteRoom } from '../hooks/useRemoteRoom';
 import { assignToken, assignedTokens, dragTokenTo, mainToken, moveBlockReason, nextTurnReach, ownsToken, unassignToken } from '../lib/playerMoves';
-import { ownPlayerReach, type SharedRuler } from '../lib/playerView';
+import { ownPlayerReach, type SharedMeasure } from '../lib/playerView';
 import { exploreFogBy, eyeTokens, privateViewsOn, tokenSight, viewerFor, type Viewer } from '../lib/privateView';
 import { squareRuler } from '../lib/rulerLabel';
+import { cleanMeasure, shownMeasure, tokenRulerLabel, type ShownMeasure } from '../lib/measures';
 import { applyPlayerEdit, cardToken } from '../lib/playerCard';
 import RoomNotices, { type RoomNotice } from '../components/combat/RoomNotices';
 import type { OwnToken, SyncMessage } from '../sync/transport';
@@ -126,15 +125,11 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
     const elev = scenario.elevation;
     if (ruler.from) {
       const a = scenario.tokens.find((t) => t.id === ruler.from);
-      if (!a) return null;
-      // To another creature, or to a Medium-sized spot on the ground under the pointer.
-      const b = (ruler.to && scenario.tokens.find((t) => t.id === ruler.to)) || { ...newToken({ name: '', color: '', size: 1, x: ruler.b.x, y: ruler.b.y }) };
-      const ft = tokenDistanceFt(a, b, elev, scenario.rulerRule);
-      const diff = heightDiffLabel(tokenZ(elev, a), tokenZ(elev, b));
-      // On a diagonal or at a different height, also give the true straight-line distance.
-      const straight = straightLineFt(tokenGap(a, b, elev));
-      const label = [`${ft} ft`, diff, straight !== null && straight !== ft ? `straight line ${straight} ft` : ''].filter(Boolean).join(' · ');
-      const cover = ruler.to && scenario.walls?.length ? COVER_LABEL[coverFromWalls(a, b, scenario.walls, elev)] : undefined;
+      const label = tokenRulerLabel(ruler, scenario.tokens, elev, scenario.rulerRule);
+      if (!a || label === null) return null;
+      const b = ruler.to ? scenario.tokens.find((t) => t.id === ruler.to) : undefined;
+      // Cover stays with the DM.
+      const cover = b && scenario.walls?.length ? COVER_LABEL[coverFromWalls(a, b, scenario.walls, elev)] : undefined;
       return { ...ruler, label, ...(cover ? { cover } : {}) };
     }
     // Walking the route on foot: ground height changes are climbed; difficult terrain costs double.
@@ -252,14 +247,20 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
 
   // Players' measurements shown to everyone (remote play), by player uid; the DM can hide them all.
   const playerRulersOn = remoteMode && scenario.players?.playerRulers !== false;
-  const [playerRulers, setPlayerRulers] = useState<Map<string, SharedRuler>>(() => new Map());
-  const dropRuler = useCallback((uid: string) => setPlayerRulers((m) => {
+  const [playerMeasures, setPlayerMeasures] = useState<Map<string, SharedMeasure>>(() => new Map());
+  const dropRuler = useCallback((uid: string) => setPlayerMeasures((m) => {
     if (!m.has(uid)) return m;
     const n = new Map(m);
     n.delete(uid);
     return n;
   }), []);
-  const shownPlayerRulers = useMemo(() => (playerRulersOn ? [...playerRulers.values()] : []), [playerRulersOn, playerRulers]);
+  // Sent to players (each screen labels them itself), and drawn here with the DM's knowledge.
+  const sharedMeasures = useMemo(() => (playerRulersOn ? [...playerMeasures.values()] : []), [playerRulersOn, playerMeasures]);
+  const shownPlayerMeasures = useMemo(
+    () => sharedMeasures.map((m) => shownMeasure(m.by, m.color, m.measure, scenario)).filter((m): m is ShownMeasure => !!m),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sharedMeasures, scenario.tokens, scenario.elevation, scenario.templates, scenario.rulerRule, scenario.diagonalLimit, scenario.climbCost],
+  );
 
   // Players joining and leaving: small notices over the map.
   const [notices, setNotices] = useState<RoomNotice[]>([]);
@@ -278,7 +279,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
   // The conditions popup follows what the DM is pointing at, or else the selected token.
   const [dmHover, setDmHover] = useState<string | null>(null);
   const focus = dmHover ?? (selection?.kind === 'token' ? selection.id : null);
-  const { connected, unsupported, scene: playerScene, cameraMoved, send: sendPlayers } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach, vis?.dim ?? null, levels, playersReady, sharedRolls, room.host, { viewers, reachFor, rulers: shownPlayerRulers });
+  const { connected, unsupported, scene: playerScene, cameraMoved, send: sendPlayers } = usePlayersBroadcast(split, scenario, shownRuler, followDm ? dmCamera : pinned, visible, focus, reach, vis?.dim ?? null, levels, playersReady, sharedRolls, room.host, { viewers, reachFor, measures: sharedMeasures });
 
   // Pings: press and hold on the map (the DM here, players on their screens). Everyone sees them for a few seconds.
   const [pings, setPings] = useState<Ping[]>([]);
@@ -328,17 +329,18 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
         setSharedRolls((list) => [...list, roll].slice(-3));
         return;
       }
-      if (m.type === 'ruler') {
-        const r = m.ruler;
-        const ok = (c: unknown) => !!c && Number.isFinite((c as { x: number }).x) && Number.isFinite((c as { y: number }).y);
-        if (!r || !rulersOnRef.current || !ok(r.a) || !ok(r.b)) {
+      if (m.type === 'measure') {
+        // A measurement the player shows everyone: checked, then shown here and to the other players.
+        const sc = latestScenario.current;
+        const measure = rulersOnRef.current && m.measure
+          ? cleanMeasure(m.measure, new Set(sc.tokens.map((t) => t.id)), new Set(assignedTokens(sc, from.name).map((t) => t.id)))
+          : null;
+        if (!measure) {
           dropRuler(from.uid);
           return;
         }
-        const t = workingToken(latestScenario.current, from.uid, from.name);
-        const label = typeof r.label === 'string' ? r.label.slice(0, 40) : undefined;
-        const ruler = { a: { x: Math.round(r.a.x), y: Math.round(r.a.y) }, b: { x: Math.round(r.b.x), y: Math.round(r.b.y) }, ...(label ? { label } : {}) };
-        setPlayerRulers((map) => new Map(map).set(from.uid, { by: from.name, color: t && !t.hidden ? t.color : '#2dd4bf', ruler }));
+        const t = workingToken(sc, from.uid, from.name);
+        setPlayerMeasures((map) => new Map(map).set(from.uid, { by: from.name, color: t && !t.hidden ? t.color : '#2dd4bf', measure }));
         return;
       }
       if (m.type === 'token-edit') {
@@ -606,7 +608,7 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
           }}
           ruler={shownRuler}
           onRuler={setRuler}
-          extraRulers={shownPlayerRulers}
+          measures={shownPlayerMeasures}
           wallHeight={wallHeight}
           measureMode={measureMode}
           elevHeight={elevHeight}

@@ -6,6 +6,7 @@ import { gridDistanceFt, pathDistanceFt, stepPathLimited } from './distance';
 import { areaLines, areaShortLine, hasEffects } from './areaEffects';
 import { elevationRegions, heightEdges, tokenZ, type ElevationRegion, type HeightEdge } from './elevation';
 import { initials } from './scenario';
+import { areaTemplate, type ShownMeasure } from './measures';
 import { getIcon } from './tokenIcons';
 import { describe as describeCondition, type ConditionView } from './conditions';
 import { contrastText, drawGrid, drawMap, drawTag, prepareCanvas } from './draw';
@@ -21,8 +22,8 @@ export interface SceneData {
   diagonalLimit: number | null;
   fog?: FogState;
   ruler: Ruler | null;
-  /** Players' measurements shown to everyone (drawn in their colour, with their name). */
-  extraRulers?: { by: string; color: string; ruler: Ruler }[];
+  /** Players' measurements (shown to everyone, or a player's own): drawn in their colour, with their name. */
+  measures?: ShownMeasure[];
   /** Only present on the DM screen. */
   walls?: Wall[];
   /** Creature whose turn it is (initiative), drawn with a gold double ring. */
@@ -649,6 +650,47 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
   if (scene.ownReach?.cells.length && scene.ownReach.tokenId !== scene.reach?.tokenId) drawReach(scene.ownReach);
   if (scene.reach?.cells.length) drawReach(scene.reach);
 
+  // Players' planned spell areas and range rings, in their colour.
+  for (const m of scene.measures ?? []) {
+    if ('area' in m.measure) {
+      const t = areaTemplate(m.measure.area, m.color);
+      drawTemplate(t, (m.cells ?? []).map((k) => {
+        const [x, y] = k.split(',').map(Number);
+        return { x, y };
+      }), false);
+    } else if ('range' in m.measure && m.cells?.length) {
+      const set = new Set(m.cells);
+      const fill = new Path2D();
+      const edge = new Path2D();
+      for (const k of set) {
+        const [x, y] = k.split(',').map(Number);
+        const p = toScreen({ x, y });
+        fill.rect(p.x, p.y, cs, cs);
+        const side = (nx: number, ny: number, a: Point, b: Point) => {
+          if (set.has(`${x + nx},${y + ny}`)) return;
+          const pa = toScreen(a);
+          const pb = toScreen(b);
+          edge.moveTo(pa.x, pa.y);
+          edge.lineTo(pb.x, pb.y);
+        };
+        side(1, 0, { x: x + 1, y }, { x: x + 1, y: y + 1 });
+        side(-1, 0, { x, y }, { x, y: y + 1 });
+        side(0, 1, { x, y: y + 1 }, { x: x + 1, y: y + 1 });
+        side(0, -1, { x, y }, { x: x + 1, y });
+      }
+      ctx.save();
+      ctx.globalAlpha = 0.1;
+      ctx.fillStyle = m.color;
+      ctx.fill(fill);
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = m.color;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 4]);
+      ctx.stroke(edge);
+      ctx.restore();
+    }
+  }
+
   // Movement trails.
   for (const t of scene.tokens) {
     if (t.trail.length < 2) continue;
@@ -827,35 +869,48 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
       const t = id ? scene.tokens.find((x) => x.id === id) : undefined;
       return toScreen(t ? { x: t.x + t.size / 2, y: t.y + t.size / 2 } : { x: c.x + 0.5, y: c.y + 0.5 });
     };
-    const a = center(ruler.from, ruler.a);
-    const b = center(ruler.to, ruler.b);
-    ctx.save();
-    ctx.strokeStyle = '#111';
-    ctx.lineWidth = 6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-    ctx.strokeStyle = '#7dd3fc';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    for (const p of [a, b]) {
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
-      ctx.fillStyle = '#7dd3fc';
-      ctx.fill();
-    }
-    ctx.restore();
-    const text = [ruler.label, ruler.cover].filter(Boolean).join(' · ');
-    if (text) drawTag(ctx, text, (a.x + b.x) / 2, (a.y + b.y) / 2 - 16, '700 14px system-ui, sans-serif');
+    drawTokenLine(ctx, center(ruler.from, ruler.a), center(ruler.to, ruler.b), '#7dd3fc', [ruler.label, ruler.cover].filter(Boolean).join(' · '));
   } else if (ruler) {
     drawSquareRuler(ctx, ruler, '#ffd84a', ruler.label ?? `${gridDistanceFt(ruler.a, ruler.b, scene.rulerRule, scene.diagonalLimit)} ft`, scene.diagonalLimit, cs, toScreen);
   }
-  // Players' measurements shown to everyone, in their colour with their name.
-  for (const r of scene.extraRulers ?? []) {
-    const text = `${r.by} · ${r.ruler.label ?? `${gridDistanceFt(r.ruler.a, r.ruler.b, scene.rulerRule, scene.diagonalLimit)} ft`}`;
-    drawSquareRuler(ctx, r.ruler, r.color, text, scene.diagonalLimit, cs, toScreen);
+  // Players' measurements on top: area and range labels, then rulers (squares, or token to token), in their colour.
+  for (const m of scene.measures ?? []) {
+    if ('area' in m.measure) {
+      const o = toScreen(m.measure.area.origin);
+      drawTag(ctx, `${m.by} · ${m.label}`, o.x, o.y - 16, '700 13px system-ui, sans-serif');
+      continue;
+    }
+    if ('range' in m.measure) {
+      // Above the ring's top row, kept on screen.
+      let top = Infinity;
+      let x0 = Infinity;
+      let x1 = -Infinity;
+      for (const k of m.cells ?? []) {
+        const [x, y] = k.split(',').map(Number);
+        if (y < top) {
+          top = y;
+          x0 = x;
+          x1 = x;
+        } else if (y === top) {
+          x0 = Math.min(x0, x);
+          x1 = Math.max(x1, x);
+        }
+      }
+      if (top !== Infinity) {
+        const p = toScreen({ x: (x0 + x1 + 1) / 2, y: top });
+        drawTag(ctx, `${m.by} · ${m.label}`, p.x, Math.max(p.y + 14, 16), '700 13px system-ui, sans-serif');
+      }
+      continue;
+    }
+    const r = m.measure.ruler;
+    const text = `${m.by} · ${m.label}`;
+    if (r.from) {
+      const center = (id: string | undefined, c: Cell) => {
+        const t = id ? scene.tokens.find((x) => x.id === id) : undefined;
+        return toScreen(t ? { x: t.x + t.size / 2, y: t.y + t.size / 2 } : { x: c.x + 0.5, y: c.y + 0.5 });
+      };
+      drawTokenLine(ctx, center(r.from, r.a), center(r.to, r.b), m.color, text);
+    } else drawSquareRuler(ctx, r, m.color, text, scene.diagonalLimit, cs, toScreen);
   }
 
   // Condition names for the hovered token, or else the selected one.
@@ -908,4 +963,27 @@ function drawSquareRuler(
   }
   ctx.restore();
   drawTag(ctx, text, b.x, b.y - 20, '700 14px system-ui, sans-serif');
+}
+
+/** A token-to-token measurement: a straight line between the two creatures, end dots and the label. */
+function drawTokenLine(ctx: CanvasRenderingContext2D, a: { x: number; y: number }, b: { x: number; y: number }, color: string, text: string): void {
+  ctx.save();
+  ctx.strokeStyle = '#111';
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  for (const p of [a, b]) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  ctx.restore();
+  if (text) drawTag(ctx, text, (a.x + b.x) / 2, (a.y + b.y) / 2 - 16, '700 14px system-ui, sans-serif');
 }

@@ -89,7 +89,7 @@ export class Outbox {
       else if (m.type === 'camera') this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'camera');
       else if (m.type === 'heartbeat' && this.queue.some((q) => !(q instanceof Promise) && q.type === 'heartbeat')) return;
       else if (m.type === 'you') this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'you');
-      else if (m.type === 'ruler') this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'ruler');
+      else if (m.type === 'measure') this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'measure');
       else if (m.type === 'select') this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'select');
       // A drag sends a square at a time; only the latest one still waiting matters (not the one that starts it).
       else if (m.type === 'move' && !m.start) this.queue = this.queue.filter((q) => q instanceof Promise || q.type !== 'move' || !!q.start);
@@ -117,7 +117,7 @@ export class Outbox {
           continue;
         }
         const head = this.queue[0];
-        const paced = !(head instanceof Promise) && (head.type === 'scene' || head.type === 'camera' || head.type === 'ruler' || (head.type === 'move' && !head.start));
+        const paced = !(head instanceof Promise) && (head.type === 'scene' || head.type === 'camera' || head.type === 'measure' || (head.type === 'move' && !head.start));
         if (paced && this.gapMs) {
           const left = this.lastPaced + this.gapMs - Date.now();
           if (left > 0) {

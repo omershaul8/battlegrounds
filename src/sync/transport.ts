@@ -1,6 +1,7 @@
 import type { PlayerScene, SharedRoll } from '../lib/playerView';
-import type { Camera, Ruler, Token } from '../types';
+import type { Camera, Token } from '../types';
 import type { MovementReach } from '../lib/renderScene';
+import type { PlayerMeasure } from '../lib/measures';
 
 /** Messages between the DM screen and players screens. */
 export type SyncMessage =
@@ -38,7 +39,7 @@ export type SyncMessage =
   /** Remote play, DM → one player: the DM removed them from the game (they may join again). */
   | { type: 'removed' }
   /** Remote play, player → DM: the measurement they show everyone (null = none now). */
-  | { type: 'ruler'; ruler: Ruler | null }
+  | { type: 'measure'; measure: PlayerMeasure | null }
   /** A ping: a pulse on the map for everyone for a few seconds (grid coordinates). The DM fills in `by` and `color`. */
   | { type: 'ping'; id: number; x: number; y: number; by?: string; color?: string }
   /** Remote play, player → DM: a dice roll the player chose to show everyone. */

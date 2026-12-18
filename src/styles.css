@@ -683,3 +683,22 @@ button.linkish:hover { background: none; color: var(--fg); }
   border-radius: 999px; font-size: 12px; background: var(--glass-strong); border: 1px solid var(--line-strong); }
 .player-card-tabs button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player-card-tabs button.active { background: var(--accent-sel); border-color: var(--accent-sel-line); color: var(--accent); }
+
+/* Players' measuring tools (under the top buttons) */
+.players-measure-bar { position: absolute; top: 50px; right: max(8px, env(safe-area-inset-right, 0px)); z-index: 3; display: flex; flex-wrap: wrap;
+  justify-content: flex-end; align-items: center; gap: 6px; max-width: calc(100vw - 16px); padding: 5px; border-radius: 12px;
+  background: var(--glass-strong); border: 1px solid var(--line-strong); backdrop-filter: var(--blur); font-size: 13px; }
+.players-measure-bar .measure-tools { display: flex; gap: 2px; }
+.players-measure-bar .measure-tools button { padding: 4px 10px; font-size: 13px; }
+.players-measure-bar .measure-tools button.active { background: var(--accent-sel); border-color: var(--accent-sel-line); color: var(--accent); }
+.players-measure-bar .measure-opts { display: flex; align-items: center; gap: 4px; }
+.players-measure-bar select, .players-measure-bar input[type=number] { font-size: 13px; padding: 3px 6px; }
+.players-measure-bar input[type=number] { width: 68px; }
+.players-measure-bar .unit, .players-measure-bar .measure-hint { color: var(--muted); font-size: 12px; }
+.players-measure-bar .players-share { background: none; border: 0; padding: 0 4px; }
+.players-measure-bar .measure-caught { flex-basis: 100%; text-align: right; color: var(--gold); font-size: 12px; }
+.players-page.measuring .turn-strip { top: 100px; }
+@media (max-width: 760px) {
+  .players-measure-bar { top: 92px; }
+  .players-page.measuring .turn-strip { top: 140px; }
+}

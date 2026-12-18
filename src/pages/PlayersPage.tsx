@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Camera, Point, Ruler, View } from '../types';
+import type { Camera, Point, TemplateKind, View } from '../types';
 import type { PlayerScene } from '../lib/playerView';
-import { squareRuler } from '../lib/rulerLabel';
+import { AREA_KINDS, areaCaught, shownMeasure, type PlayerMeasure, type ShownMeasure } from '../lib/measures';
+import { snapAngle, snapHalf } from '../lib/snap';
 import TokenCard from '../components/combat/TokenCard';
 import { foldState } from '../components/combat/Group';
 import { TokenGlyph } from '../components/combat/IconPicker';
@@ -55,26 +56,29 @@ interface CanvasProps {
   /** Pings to show, and (remote) where this player pings by pressing and holding. */
   pings?: Ping[];
   onPing?: (x: number, y: number) => void;
-  /** Remote: the Measure tool is on (a drag measures instead of moving the map). */
-  measure?: boolean;
+  /** Remote: the measuring tool in use (squares, token and area turn a drag into measuring), or null when off. */
+  measureTool?: MeasureTool | null;
+  /** Remote: the shape and size a spell-area drag places. */
+  areaOpts?: { kind: TemplateKind; sizeFt: number };
   /** Remote: this player's own measurement (drawn in their colour). */
-  myRuler?: Ruler | null;
+  myMeasure?: PlayerMeasure | null;
   myColor?: string;
   /** Remote: measuring (`done` when the finger or button is released). */
-  onRuler?: (r: Ruler, done: boolean) => void;
+  onMeasure?: (m: PlayerMeasure, done: boolean) => void;
   /** Remote: this player's name (their own shared measurement isn't drawn twice). */
   myName?: string;
 }
 
-function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN = 0, mine = [], selected = null, onSelect, onMove, onNote, pings = [], onPing, measure = false, myRuler = null, myColor = '#2dd4bf', onRuler, myName }: CanvasProps) {
+function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN = 0, mine = [], selected = null, onSelect, onMove, onNote, pings = [], onPing, measureTool = null, areaOpts = { kind: 'circle', sizeFt: 20 }, myMeasure = null, myColor = '#2dd4bf', onMeasure, myName }: CanvasProps) {
+  const measure = measureTool !== null && measureTool !== 'range';
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const local = useViewport(canvasRef, image);
   const mapReady = useMapReady();
   const images = useRef(new Map<string, HTMLImageElement>());
   const [imgTick, setImgTick] = useState(0);
   const drag = useRef<{ start: Point; view: View } | null>(null);
-  /** Measuring: the square it started on. */
-  const rulerDrag = useRef<{ a: Point; b: Point } | null>(null);
+  /** Measuring: the measurement being dragged out. */
+  const rulerDrag = useRef<PlayerMeasure | null>(null);
   /** Dragging their own token: where it was grabbed, and the last square sent. */
   const tokenDrag = useRef<{ id: string; grab: Point; last: Point | null } | null>(null);
   /** Shown at once while dragging, until the DM's next picture (with the rules applied) arrives. */
@@ -147,12 +151,13 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
     const t0 = perfOn ? performance.now() : 0;
     const tokens = dragPos ? scene.tokens.map((t) => (t.id === dragPos.id ? { ...t, x: dragPos.x, y: dragPos.y } : t)) : scene.tokens;
     // Other players' shown measurements, then this player's own (labelled with what this screen knows).
-    const extraRulers = [
-      ...(scene.rulers ?? []).filter((r) => r.by !== myName),
-      ...(myRuler ? [{ by: 'You', color: myColor, ruler: squareRuler(myRuler, scene) }] : []),
-    ];
+    const world = { ...scene, tokens };
+    const measures = [
+      ...(scene.measures ?? []).filter((m) => m.by !== myName).map((m) => shownMeasure(m.by, m.color, m.measure, world)),
+      ...(myMeasure ? [shownMeasure('You', myColor, myMeasure, world)] : []),
+    ].filter((m): m is ShownMeasure => !!m);
     const own = mine.find((t) => t.id === selected);
-    drawScene(canvasRef.current!, { ...scene, tokens, extraRulers, ownReach: own?.reach ?? null, activeToken: scene.initiative?.active ?? null }, {
+    drawScene(canvasRef.current!, { ...scene, tokens, measures, ownReach: own?.reach ?? null, activeToken: scene.initiative?.active ?? null }, {
       image,
       view,
       size: local.size,
@@ -164,7 +169,7 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
       hoverToken: hover ?? scene.focusToken ?? null,
     });
     if (perfOn) perfTime('players frame draw', performance.now() - t0);
-  }, [mapReady, scene, image, view.x, view.y, view.scale, w, h, tplCells, imgTick, hover, dragPos, mine, selected, myRuler, myColor, myName]);
+  }, [mapReady, scene, image, view.x, view.y, view.scale, w, h, tplCells, imgTick, hover, dragPos, mine, selected, myMeasure, myColor, myName]);
 
   // Press and hold: ping that spot (cancels the press's drag).
   const pingRef = useRef({ onPing, gridAt: (_x: number, _y: number): Point => ({ x: 0, y: 0 }) });
@@ -199,6 +204,39 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
     return null;
   };
 
+  /** The measurement a press starts with the current tool (null: this press doesn't measure). */
+  const startMeasure = (clientX: number, clientY: number): PlayerMeasure | null => {
+    const g = gridAt(clientX, clientY);
+    const c = { x: Math.floor(g.x), y: Math.floor(g.y) };
+    if (measureTool === 'squares') return { ruler: { a: c, b: c } };
+    if (measureTool === 'token') {
+      const from = tokenUnder(clientX, clientY);
+      return from ? { ruler: { a: c, b: c, from } } : null;
+    }
+    if (measureTool === 'area') return { area: { kind: areaOpts.kind, sizeFt: areaOpts.sizeFt, origin: snapHalf(g), angle: areaOpts.kind === 'cube' ? 45 : 0 } };
+    return null;
+  };
+  /** The measurement as the finger moves (the same object when nothing changed). */
+  const moveMeasure = (m: PlayerMeasure, clientX: number, clientY: number): PlayerMeasure => {
+    const g = gridAt(clientX, clientY);
+    if ('ruler' in m) {
+      const b = { x: Math.floor(g.x), y: Math.floor(g.y) };
+      const r = m.ruler;
+      const over = r.from ? tokenUnder(clientX, clientY) : null;
+      const to = over && over !== r.from ? over : undefined;
+      if (b.x === r.b.x && b.y === r.b.y && to === r.to) return m;
+      const { to: _to, ...rest } = r;
+      return { ruler: { ...rest, b, ...(to ? { to } : {}) } };
+    }
+    if ('area' in m) {
+      const o = m.area.origin;
+      if (Math.hypot(g.x - o.x, g.y - o.y) < 0.3) return m;
+      const angle = snapAngle((Math.atan2(g.y - o.y, g.x - o.x) * 180) / Math.PI, 15);
+      return angle === m.area.angle ? m : { area: { ...m.area, angle } };
+    }
+    return m;
+  };
+
   const toLocal = (e: { clientX: number; clientY: number }): Point => {
     const r = canvasRef.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -226,14 +264,13 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
       onPointerDown={(e) => {
         if (onPing && pointers.current.size === 0 && !tokenDrag.current) hold.down(e);
         else hold.cancel();
-        // Measuring: a one-finger drag measures from the square pressed (a second finger still zooms).
-        if (measure && onRuler && pointers.current.size === 0) {
-          const g = gridAt(e.clientX, e.clientY);
-          const c = { x: Math.floor(g.x), y: Math.floor(g.y) };
-          rulerDrag.current = { a: c, b: c };
+        // Measuring: a one-finger drag measures (a second finger still zooms).
+        const started = measure && onMeasure && pointers.current.size === 0 ? startMeasure(e.clientX, e.clientY) : null;
+        if (started) {
+          rulerDrag.current = started;
           (e.target as Element).setPointerCapture(e.pointerId);
           pointers.current.set(e.pointerId, toLocal(e));
-          onRuler({ a: c, b: c }, false);
+          onMeasure!(started, false);
           return;
         }
         // Their own token: drag it (it doesn't stop following the DM's view).
@@ -279,11 +316,10 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
         if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, toLocal(e));
         const rd = rulerDrag.current;
         if (rd && pointers.current.size === 1) {
-          const g = gridAt(e.clientX, e.clientY);
-          const b = { x: Math.floor(g.x), y: Math.floor(g.y) };
-          if (b.x !== rd.b.x || b.y !== rd.b.y) {
-            rd.b = b;
-            onRuler?.({ a: rd.a, b }, false);
+          const next = moveMeasure(rd, e.clientX, e.clientY);
+          if (next !== rd) {
+            rulerDrag.current = next;
+            onMeasure?.(next, false);
           }
           return;
         }
@@ -317,7 +353,7 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
         const rd = rulerDrag.current;
         if (rd) {
           rulerDrag.current = null;
-          onRuler?.({ a: rd.a, b: rd.b }, true);
+          onMeasure?.(rd, true);
         }
         pointers.current.delete(e.pointerId);
         pinch.current = null;
@@ -334,7 +370,7 @@ function PlayersCanvas({ image, scene, followDm = true, onUnfollow, look, fitN =
         const rd = rulerDrag.current;
         if (rd) {
           rulerDrag.current = null;
-          onRuler?.({ a: rd.a, b: rd.b }, true);
+          onMeasure?.(rd, true);
         }
         pointers.current.delete(e.pointerId);
         pinch.current = null;
@@ -482,7 +518,17 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
   const [shareAll, setShareAll] = useState(false);
   // Measuring: the Measure tool, this player's measurement, and whether it is shown to everyone (remembered).
   const [measure, setMeasure] = useState(false);
-  const [myRuler, setMyRuler] = useState<Ruler | null>(null);
+  const [prefs, setPrefsState] = useState(loadMeasurePrefs);
+  const setPrefs = (patch: Partial<MeasurePrefs>) => setPrefsState((p) => {
+    const next = { ...p, ...patch };
+    saveMeasurePrefs(next);
+    return next;
+  });
+  const [dragged, setDragged] = useState<PlayerMeasure | null>(null);
+  // The Range tool's ring needs no gesture: it follows the selected token.
+  const myMeasure: PlayerMeasure | null = !measure ? null
+    : prefs.tool === 'range' ? (currentId ? { range: { tokenId: currentId, ft: prefs.rangeFt } } : null)
+    : dragged;
   const [shareRuler, setShareRulerState] = useState(loadShareRuler);
   const setShareRuler = (on: boolean) => {
     setShareRulerState(on);
@@ -491,35 +537,40 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
   const rulersAllowed = you?.shareRuler !== false;
   const sharing = remote && measure && shareRuler && rulersAllowed;
   const rulerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const sentRuler = useRef(false);
+  const sentRuler = useRef<string | null>(null);
   /** Sends this player's measurement to everyone (or takes it away). */
-  const shareMine = (r: Ruler | null) => {
+  const shareMine = (m: PlayerMeasure | null) => {
     if (!guest) return;
-    if (r) {
-      guest.send({ type: 'ruler', ruler: r });
-      sentRuler.current = true;
+    if (m) {
+      const key = JSON.stringify(m);
+      if (sentRuler.current === key) return;
+      guest.send({ type: 'measure', measure: m });
+      sentRuler.current = key;
     } else if (sentRuler.current) {
-      guest.send({ type: 'ruler', ruler: null });
-      sentRuler.current = false;
+      guest.send({ type: 'measure', measure: null });
+      sentRuler.current = null;
     }
   };
-  const onRuler = (r: Ruler, done: boolean) => {
-    setMyRuler(r);
+  const onMeasure = (m: PlayerMeasure, done: boolean) => {
+    setDragged(m);
     if (rulerTimer.current) clearTimeout(rulerTimer.current);
-    if (!sharing || !scene) return;
-    shareMine(squareRuler(r, scene));
+    if (!sharing) return;
+    shareMine(m);
     // The shared copy goes away a few seconds after letting go; this screen keeps it until the next one.
     if (done) rulerTimer.current = setTimeout(() => shareMine(null), 5000);
   };
-  // Measuring stopped, sharing turned off or not allowed: take the shared one away.
+  // A new tool starts clean; measuring stopped, sharing off or not allowed: take the shared one away. The range ring
+  // is shared for as long as it shows.
   useEffect(() => {
-    if (!sharing) {
-      if (rulerTimer.current) clearTimeout(rulerTimer.current);
-      shareMine(null);
-    }
-    if (!measure) setMyRuler(null);
+    setDragged(null);
+  }, [measure, prefs.tool]);
+  const rangeKey = prefs.tool === 'range' && myMeasure ? JSON.stringify(myMeasure) : '';
+  useEffect(() => {
+    if (rulerTimer.current) clearTimeout(rulerTimer.current);
+    if (sharing && rangeKey) shareMine(JSON.parse(rangeKey) as PlayerMeasure);
+    else shareMine(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sharing, measure]);
+  }, [sharing, prefs.tool, rangeKey]);
   const showPing = (p: Ping) => {
     setPings((list) => (list.some((x) => x.id === p.id) ? list : [...list.filter((x) => Date.now() - x.id < PING_MS), p].slice(-8)));
     setTimeout(() => setPings((list) => list.filter((x) => x.id !== p.id)), PING_MS);
@@ -656,9 +707,11 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
   const relay = remote && guestStatus === 'relay';
   const showRelay = relay && (!isFullscreen || Date.now() - relaySince < 5000);
   const dmSharing = !!scene?.camera;
+  // Spell area: who it would catch (of the creatures this player sees).
+  const caught = myMeasure && 'area' in myMeasure && scene ? areaCaught(myMeasure.area, scene.tokens) : null;
 
   return (
-    <div className={`players-page${remote && !isFullscreen ? ' with-controls' : ''}`}>
+    <div className={`players-page${remote && !isFullscreen ? ' with-controls' : ''}${remote && measure && !isFullscreen ? ' measuring' : ''}`}>
       {perfOn && <PerfOverlay />}
       {ready && (
         <PlayersCanvas image={image} scene={scene} followDm={remote ? followDm : true}
@@ -667,11 +720,12 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
           onMove={(tokenId, x, y, start) => guest?.send({ type: 'move', tokenId, x, y, ...(start ? { start } : {}) })}
           onNote={(text) => setNote((n) => ({ text, n: (n?.n ?? 0) + 1 }))}
           pings={pings}
-          measure={remote && measure}
-          myRuler={myRuler}
+          measureTool={remote && measure ? prefs.tool : null}
+          areaOpts={{ kind: prefs.kind, sizeFt: prefs.sizeFt }}
+          myMeasure={myMeasure}
           myColor={current?.card.color ?? '#2dd4bf'}
           myName={guest?.name}
-          onRuler={remote ? onRuler : undefined}
+          onMeasure={remote ? onMeasure : undefined}
           onPing={remote ? (x, y) => {
             const id = Date.now() + Math.random();
             showPing({ id, x, y, by: guest!.name, color: current?.card.color ?? '#2dd4bf' });
@@ -748,6 +802,51 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
           )}
         </button>
       )}
+      {remote && ready && measure && !isFullscreen && (
+        <div className="players-measure-bar" id="players-measure-bar" role="toolbar" aria-label="Measuring tools">
+          <div className="measure-tools" role="radiogroup" aria-label="Tool">
+            {(['squares', 'token', 'area', 'range'] as const).map((t) => (
+              <button key={t} type="button" role="radio" aria-checked={prefs.tool === t} id={`measure-${t}`}
+                className={prefs.tool === t ? 'active' : ''} onClick={() => setPrefs({ tool: t })}
+                title={TOOL_HINT[t]}>
+                {TOOL_LABEL[t]}
+              </button>
+            ))}
+          </div>
+          {prefs.tool === 'area' && (
+            <div className="measure-opts">
+              <select id="measure-area-kind" aria-label="Shape" value={prefs.kind} onChange={(e) => setPrefs({ kind: e.target.value as TemplateKind })}>
+                {AREA_KINDS.map((k) => <option key={k} value={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}
+              </select>
+              <input id="measure-area-size" type="number" min={5} max={500} step={5} list="measure-sizes" aria-label="Size in feet" value={prefs.sizeFt}
+                onChange={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 5 && n <= 500) setPrefs({ sizeFt: n }); }} />
+              <span className="unit">ft</span>
+            </div>
+          )}
+          {prefs.tool === 'range' && (
+            <div className="measure-opts">
+              <input id="measure-range" type="number" min={5} max={1000} step={5} list="measure-ranges" aria-label="Range in feet" value={prefs.rangeFt}
+                onChange={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 5 && n <= 1000) setPrefs({ rangeFt: n }); }} />
+              <span className="unit">ft{current ? ` from ${current.card.name}` : ''}</span>
+            </div>
+          )}
+          {rulersAllowed ? (
+            <label className="check players-share" title="Other players and the DM see your measurement">
+              <input id="players-ruler-share" type="checkbox" checked={shareRuler} onChange={(e) => setShareRuler(e.target.checked)} />
+              Show everyone
+            </label>
+          ) : (
+            <span className="players-share-note" id="players-ruler-hidden">The DM has hidden shared measurements</span>
+          )}
+          {caught && (
+            <span className="measure-caught" id="measure-caught">{caught.length ? `Caught: ${caught.map((t) => t.name).join(', ')}` : 'No one caught'}</span>
+          )}
+          {prefs.tool === 'token' && !myMeasure && <span className="measure-hint">Drag from a creature to another</span>}
+          {prefs.tool === 'area' && !myMeasure && <span className="measure-hint">Press where it starts; drag to aim</span>}
+          <datalist id="measure-sizes">{[5, 10, 15, 20, 30, 40, 60].map((n) => <option key={n} value={n} />)}</datalist>
+          <datalist id="measure-ranges">{[5, 10, 15, 30, 60, 90, 120].map((n) => <option key={n} value={n} />)}</datalist>
+        </div>
+      )}
       {/* Controls hide in full screen so the TV only shows the map. */}
       {!isFullscreen && (
         <div className="players-controls">
@@ -758,18 +857,10 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
           )}
           {remote && ready && (
             <button type="button" id="players-measure" aria-pressed={measure} className={measure ? 'active' : ''} onClick={() => setMeasure((m) => !m)}
-              title="Measure: drag on the map from one square to another">
+              title="Measure distances, plan a spell area, or see a range around your token">
               Measure
             </button>
           )}
-          {remote && ready && measure && (rulersAllowed ? (
-            <label className="check players-share" title="Other players and the DM see your measurement while you measure">
-              <input id="players-ruler-share" type="checkbox" checked={shareRuler} onChange={(e) => setShareRuler(e.target.checked)} />
-              Show everyone
-            </label>
-          ) : (
-            <span className="players-share-note" id="players-ruler-hidden">The DM has hidden shared measurements</span>
-          ))}
           {remote && ready && (
             <button type="button" id="follow-dm" aria-pressed={followDm && dmSharing} className={followDm && dmSharing ? 'active' : ''}
               disabled={!dmSharing} onClick={() => setFollowDm((f) => !f)}
@@ -795,6 +886,45 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
       )}
     </div>
   );
+}
+
+const TOOL_LABEL: Record<MeasureTool, string> = { squares: 'Squares', token: 'Token', area: 'Area', range: 'Range' };
+const TOOL_HINT: Record<MeasureTool, string> = {
+  squares: 'Drag from one square to another',
+  token: 'Drag from one creature to another: distance with sizes and heights',
+  area: 'Plan a spell area: press where it starts, drag to aim a cone or line',
+  range: 'A ring around your token: everything within that many feet',
+};
+
+/** The players' measuring tools. */
+export type MeasureTool = 'squares' | 'token' | 'area' | 'range';
+interface MeasurePrefs {
+  tool: MeasureTool;
+  kind: TemplateKind;
+  sizeFt: number;
+  rangeFt: number;
+}
+const MEASURE_KEY = 'battlegrounds:measureTool';
+const DEFAULT_MEASURE: MeasurePrefs = { tool: 'squares', kind: 'circle', sizeFt: 20, rangeFt: 30 };
+function loadMeasurePrefs(): MeasurePrefs {
+  try {
+    const v = JSON.parse(localStorage.getItem(MEASURE_KEY) ?? 'null') as Partial<MeasurePrefs> | null;
+    const out = { ...DEFAULT_MEASURE, ...v };
+    if (!['squares', 'token', 'area', 'range'].includes(out.tool)) out.tool = 'squares';
+    if (!AREA_KINDS.includes(out.kind)) out.kind = 'circle';
+    if (!(out.sizeFt >= 5 && out.sizeFt <= 500)) out.sizeFt = 20;
+    if (!(out.rangeFt >= 5 && out.rangeFt <= 1000)) out.rangeFt = 30;
+    return out;
+  } catch {
+    return DEFAULT_MEASURE;
+  }
+}
+function saveMeasurePrefs(p: MeasurePrefs): void {
+  try {
+    localStorage.setItem(MEASURE_KEY, JSON.stringify(p));
+  } catch {
+    /* not remembered */
+  }
 }
 
 const SHARE_RULER_KEY = 'battlegrounds:shareRuler';

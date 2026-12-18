@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Camera, Ruler, Scenario } from '../types';
-import { toPlayerScene, type PlayerScene, type SharedRoll, type SharedRuler } from '../lib/playerView';
+import { toPlayerScene, type PlayerScene, type SharedRoll, type SharedMeasure } from '../lib/playerView';
 import { viewerFor, type Viewer } from '../lib/privateView';
 
 const NO_ROLLS: SharedRoll[] = [];
@@ -11,7 +11,7 @@ export interface RemoteViews {
   viewers: Map<string, Viewer> | null;
   /** Player uid → the active creature's range as that player may see it. */
   reachFor?: Map<string, MovementReach | null> | null;
-  rulers?: SharedRuler[] | null;
+  measures?: SharedMeasure[] | null;
 }
 const NO_VIEWS: RemoteViews = { viewers: null };
 import type { MovementReach } from '../lib/renderScene';
@@ -54,15 +54,15 @@ export function usePlayersBroadcast(
   remote: RoomHost | null = null,
   views: RemoteViews = NO_VIEWS,
 ) {
-  const { viewers, reachFor = null, rulers = null } = views;
+  const { viewers, reachFor = null, measures = null } = views;
   const transport = useRef<Transport | null>(null);
   const seen = useRef(new Map<string, number>());
   const [connected, setConnected] = useState(0);
   const [unsupported, setUnsupported] = useState(false);
   const camRef = cameraIn && 'current' in cameraIn ? cameraIn : null;
   const camera = camRef ? camRef.current : (cameraIn as Camera | null);
-  const latest = useRef({ scenario, ruler, camera, visible, focus, reach, dim, levels, ready, rolls, viewers, rulers });
-  latest.current = { scenario, ruler, camera, visible, focus, reach, dim, levels, ready, rolls, viewers, rulers };
+  const latest = useRef({ scenario, ruler, camera, visible, focus, reach, dim, levels, ready, rolls, viewers, measures });
+  latest.current = { scenario, ruler, camera, visible, focus, reach, dim, levels, ready, rolls, viewers, measures };
   const liveRef = useRef(camRef);
   liveRef.current = camRef;
   const cam = () => (liveRef.current ? liveRef.current.current : latest.current.camera);
@@ -73,8 +73,8 @@ export function usePlayersBroadcast(
   // With private views, the scene for everyone is a player's without a token (only what the DM revealed by hand),
   // so nothing leaks before a player's own scene arrives.
   const scene = useMemo(
-    () => sharedScene({ scenario, ruler, visible, focus, reach, dim, levels, rolls, viewers, rulers }, null),
-    [scenario, ruler, visible, focus, reach, dim, levels, rolls, viewers, rulers],
+    () => sharedScene({ scenario, ruler, visible, focus, reach, dim, levels, rolls, viewers, measures }, null),
+    [scenario, ruler, visible, focus, reach, dim, levels, rolls, viewers, measures],
   );
 
   useEffect(() => {
@@ -203,10 +203,10 @@ export function usePlayersBroadcast(
     if (!remote || !viewers) return null;
     const m = new Map<string, PlayerScene>();
     for (const [uid, v] of viewers) {
-      m.set(uid, toPlayerScene(scenario, { ruler, camera: null, focus, reach: reachFor?.get(uid) ?? null, levels, rolls, viewer: v, rulers }));
+      m.set(uid, toPlayerScene(scenario, { ruler, camera: null, focus, reach: reachFor?.get(uid) ?? null, levels, rolls, viewer: v, measures }));
     }
     return m;
-  }, [remote, viewers, reachFor, scenario, ruler, focus, levels, rolls, rulers]);
+  }, [remote, viewers, reachFor, scenario, ruler, focus, levels, rolls, measures]);
   const sentOwn = useRef(new Map<string, PlayerScene>());
   useEffect(() => {
     if (!enabled || !remote) return;
@@ -241,7 +241,7 @@ export function usePlayersBroadcast(
 interface SceneInputs {
   scenario: Scenario; ruler: Ruler | null; visible: Set<string> | null; focus: string | null; reach: MovementReach | null;
   dim: Set<string> | null; levels: Map<string, LightLevel> | null; rolls: SharedRoll[]; viewers: Map<string, Viewer> | null;
-  rulers: SharedRuler[] | null;
+  measures: SharedMeasure[] | null;
 }
 
 /** The scene every players screen gets (with private views: a player's without a token). */
@@ -249,6 +249,6 @@ function sharedScene(l: SceneInputs, camera: Camera | null): PlayerScene {
   const viewer = l.viewers ? viewerFor(l.scenario, [], [], new Map()) : null;
   return toPlayerScene(l.scenario, {
     ruler: l.ruler, camera, visible: l.visible, focus: l.focus, reach: viewer ? null : l.reach, dim: l.dim, levels: l.levels,
-    rolls: l.rolls, viewer, rulers: l.rulers,
+    rolls: l.rolls, viewer, measures: l.measures,
   });
 }
