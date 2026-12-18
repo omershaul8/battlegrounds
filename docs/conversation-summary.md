@@ -441,6 +441,18 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   DM strip `PlayerTokens` (chips `.room-chip` + "+ token" select). Players page: `mine`/`picked`/`current`, tapping
   own token selects, `PlayerCard` tabs `.player-card-tabs` (keyed by token), Roll initiative for the selected or first
   token needing one. e2e `e2e-multi.cjs` (and `e2e-moves.cjs` updated for the new `you`).
+  v1.102 summary. **v1.103** (#70, crash with 4 remote players): players only counted whole messages as "DM still
+  there", so a long map transfer made them reconnect and each reconnect re-sent the map (endless loop); now every
+  frame counts (`readPipe(pipe, fn, onFrame)`, both sides). Long messages are cut into 16 KB pieces (`wire.ts`
+  `TEXT_PIECE`, frame `tp`); scenes send revealed/explored/dimCells as row runs (`packCells`/`unpackCells`, frame
+  flag `p`). Load test scratchpad `e2e-load.cjs` (DM + 4 players, big map). Sheet #70 "In progress" until the user
+  confirms. **v1.104** (#68) players' measuring tools: `src/lib/measures.ts` (`PlayerMeasure` = {ruler}|{area}|{range},
+  `rangeCells`, `tokenRulerLabel` (also used by the DM ruler), `areaCaught`, `cleanMeasure`, `shownMeasure`);
+  message `{type:'measure'}` replaces `ruler`; `PlayerScene.measures` (SharedMeasure {by,color,measure}),
+  `SceneData.measures` (ShownMeasure with label/cells; areas and range rings drawn under tokens, labels on top);
+  players page Measure → `#players-measure-bar` (`#measure-squares|token|area|range`, `#measure-area-kind`,
+  `#measure-area-size`, `measure-range`, "Caught: …" `#measure-caught`), prefs localStorage
+  `battlegrounds:measureTool`. e2e `e2e-measure.cjs`.
 - The site is live on Firebase Hosting at the new address (sheet #51 Done). Deploy account
   `github-deploy@battlegrounds-517410.iam.gserviceaccount.com` needs Firebase Hosting Admin + **Firebase Viewer** + Cloud
   Run Viewer + API Keys Viewer (the user ran a gcloud script in Cloud Shell; the sandbox can't touch the user's Google
