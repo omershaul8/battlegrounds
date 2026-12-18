@@ -453,6 +453,10 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   players page Measure → `#players-measure-bar` (`#measure-squares|token|area|range`, `#measure-area-kind`,
   `#measure-area-size`, `measure-range`, "Caught: …" `#measure-caught`), prefs localStorage
   `battlegrounds:measureTool`. e2e `e2e-measure.cjs`.
+  v1.105 summary. **v1.106/1.107** (#71): `cellsInTemplate` — a cube counts each direction on its own (≥½ width and ≥½
+  height, so a cube from a square's middle includes its corner squares); a cone counts squares ≥¼ covered (15 ft
+  cone = 1,3,3 squares; 30 ft = 1,3,3,5,5,7); circles/lines stay ≥½. Range tool without a token shows
+  `#measure-range-note`. Players' planned areas/range rings are drawn over the fog, under the tokens.
 - The site is live on Firebase Hosting at the new address (sheet #51 Done). Deploy account
   `github-deploy@battlegrounds-517410.iam.gserviceaccount.com` needs Firebase Hosting Admin + **Firebase Viewer** + Cloud
   Run Viewer + API Keys Viewer (the user ran a gcloud script in Cloud Shell; the sandbox can't touch the user's Google
