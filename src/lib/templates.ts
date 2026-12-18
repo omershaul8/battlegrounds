@@ -39,11 +39,24 @@ export function containsPoint(t: Template, q: Point): boolean {
   }
 }
 
-/** Squares affected by a template: those at least half covered by its shape. */
+/**
+ * Squares affected by a template: those at least half covered by its shape. A cube counts each direction on its own
+ * (at least half of the square's width and half of its height), so its corner squares count like its edge squares.
+ */
 export function cellsInTemplate(t: Template): Cell[] {
   const n = t.sizeFt / 5;
   const o = t.origin;
   const out: Cell[] = [];
+  if (t.kind === 'cube') {
+    const { sx, sy } = cubeSigns(t);
+    const [x0, x1] = sx > 0 ? [o.x, o.x + n] : [o.x - n, o.x];
+    const [y0, y1] = sy > 0 ? [o.y, o.y + n] : [o.y - n, o.y];
+    const half = (a0: number, a1: number, c: number) => Math.min(a1, c + 1) - Math.max(a0, c) >= 0.5 - 1e-9;
+    for (let cy = Math.floor(y0); cy < Math.ceil(y1); cy++) {
+      for (let cx = Math.floor(x0); cx < Math.ceil(x1); cx++) if (half(x0, x1, cx) && half(y0, y1, cy)) out.push({ x: cx, y: cy });
+    }
+    return out;
+  }
   const need = (SAMPLES * SAMPLES) / 2;
   for (let cy = Math.floor(o.y - n) - 1; cy <= Math.ceil(o.y + n); cy++) {
     for (let cx = Math.floor(o.x - n) - 1; cx <= Math.ceil(o.x + n); cx++) {

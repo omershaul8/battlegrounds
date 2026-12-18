@@ -650,47 +650,6 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
   if (scene.ownReach?.cells.length && scene.ownReach.tokenId !== scene.reach?.tokenId) drawReach(scene.ownReach);
   if (scene.reach?.cells.length) drawReach(scene.reach);
 
-  // Players' planned spell areas and range rings, in their colour.
-  for (const m of scene.measures ?? []) {
-    if ('area' in m.measure) {
-      const t = areaTemplate(m.measure.area, m.color);
-      drawTemplate(t, (m.cells ?? []).map((k) => {
-        const [x, y] = k.split(',').map(Number);
-        return { x, y };
-      }), false);
-    } else if ('range' in m.measure && m.cells?.length) {
-      const set = new Set(m.cells);
-      const fill = new Path2D();
-      const edge = new Path2D();
-      for (const k of set) {
-        const [x, y] = k.split(',').map(Number);
-        const p = toScreen({ x, y });
-        fill.rect(p.x, p.y, cs, cs);
-        const side = (nx: number, ny: number, a: Point, b: Point) => {
-          if (set.has(`${x + nx},${y + ny}`)) return;
-          const pa = toScreen(a);
-          const pb = toScreen(b);
-          edge.moveTo(pa.x, pa.y);
-          edge.lineTo(pb.x, pb.y);
-        };
-        side(1, 0, { x: x + 1, y }, { x: x + 1, y: y + 1 });
-        side(-1, 0, { x, y }, { x, y: y + 1 });
-        side(0, 1, { x, y: y + 1 }, { x: x + 1, y: y + 1 });
-        side(0, -1, { x, y }, { x: x + 1, y });
-      }
-      ctx.save();
-      ctx.globalAlpha = 0.1;
-      ctx.fillStyle = m.color;
-      ctx.fill(fill);
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = m.color;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([8, 4]);
-      ctx.stroke(edge);
-      ctx.restore();
-    }
-  }
-
   // Movement trails.
   for (const t of scene.tokens) {
     if (t.trail.length < 2) continue;
@@ -731,6 +690,48 @@ export function drawScene(canvas: HTMLCanvasElement, scene: SceneData, opt: Rend
   // Light sources over the fog: players see a burning light from afar (playerView decides which they get).
   for (const l of scene.lights ?? []) drawLightMarker(ctx, l, toScreen, cs, sel?.kind === 'light' && sel.id === l.id);
   if (opt.audience === 'dm' && scene.walls?.length) drawWalls(ctx, scene.walls, toScreen, cs);
+
+  // Players' planned spell areas and range rings, in their colour: over the fog (a spell can be aimed into the
+  // unknown), under the tokens.
+  for (const m of scene.measures ?? []) {
+    if ('area' in m.measure) {
+      const t = areaTemplate(m.measure.area, m.color);
+      drawTemplate(t, (m.cells ?? []).map((k) => {
+        const [x, y] = k.split(',').map(Number);
+        return { x, y };
+      }), false);
+    } else if ('range' in m.measure && m.cells?.length) {
+      const set = new Set(m.cells);
+      const fill = new Path2D();
+      const edge = new Path2D();
+      for (const k of set) {
+        const [x, y] = k.split(',').map(Number);
+        const p = toScreen({ x, y });
+        fill.rect(p.x, p.y, cs, cs);
+        const side = (nx: number, ny: number, a: Point, b: Point) => {
+          if (set.has(`${x + nx},${y + ny}`)) return;
+          const pa = toScreen(a);
+          const pb = toScreen(b);
+          edge.moveTo(pa.x, pa.y);
+          edge.lineTo(pb.x, pb.y);
+        };
+        side(1, 0, { x: x + 1, y }, { x: x + 1, y: y + 1 });
+        side(-1, 0, { x, y }, { x, y: y + 1 });
+        side(0, 1, { x, y: y + 1 }, { x: x + 1, y: y + 1 });
+        side(0, -1, { x, y }, { x: x + 1, y });
+      }
+      ctx.save();
+      ctx.globalAlpha = 0.1;
+      ctx.fillStyle = m.color;
+      ctx.fill(fill);
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = m.color;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 4]);
+      ctx.stroke(edge);
+      ctx.restore();
+    }
+  }
 
   // Tokens. Name and distance tags are drawn afterwards so neighbours never cover them.
   const tags: [string, number, number, string?][] = [];

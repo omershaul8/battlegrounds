@@ -830,6 +830,9 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
               <span className="unit">ft{current ? ` from ${current.card.name}` : ''}</span>
             </div>
           )}
+          {prefs.tool === 'range' && !current && (
+            <span className="measure-hint" id="measure-range-note">The ring goes around your token: ask the DM to give you one</span>
+          )}
           {rulersAllowed ? (
             <label className="check players-share" title="Other players and the DM see your measurement">
               <input id="players-ruler-share" type="checkbox" checked={shareRuler} onChange={(e) => setShareRuler(e.target.checked)} />

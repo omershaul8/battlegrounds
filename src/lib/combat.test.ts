@@ -70,6 +70,15 @@ describe('templates', () => {
     expect(new Set(cells.map(key))).toEqual(new Set(['0,0', '1,0', '2,0', '0,1', '1,1', '2,1', '0,2', '1,2', '2,2']));
   });
 
+  it('cube from the middle of a square includes its corner squares', () => {
+    // 10 ft cube from the centre of square (0,0): half of (0,0), whole (1,0)… and half of the far squares in each
+    // direction, corners included.
+    const cells = cellsInTemplate(tpl({ kind: 'cube', sizeFt: 10, angle: 45, origin: { x: 0.5, y: 0.5 } }));
+    expect(new Set(cells.map(key))).toEqual(new Set(['0,0', '1,0', '2,0', '0,1', '1,1', '2,1', '0,2', '1,2', '2,2']));
+    const edge = cellsInTemplate(tpl({ kind: 'cube', sizeFt: 10, angle: 45, origin: { x: 0, y: 0.5 } }));
+    expect(new Set(edge.map(key))).toEqual(new Set(['0,0', '1,0', '0,1', '1,1', '0,2', '1,2']));
+  });
+
   it('cube flips into the dragged quadrant', () => {
     const cells = cellsInTemplate(tpl({ kind: 'cube', sizeFt: 10, angle: 225 }));
     expect(new Set(cells.map(key))).toEqual(new Set(['-1,-1', '-2,-1', '-1,-2', '-2,-2']));
