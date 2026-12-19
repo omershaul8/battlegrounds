@@ -1,7 +1,8 @@
 import type { SyncMessage, Transport } from './transport';
 import { HEARTBEAT_MS, TIMEOUT_MS } from './transport';
 import { RoomError, type SignalDb } from './signalDb';
-import type { Pipe, Rtc } from './rtc';
+import type { Pipe, Rtc, OfferSide } from './rtc';
+import { cleanNet, cleanWhy, hopeless, netDetails, relayReason, type LinkWhy, type NetInfo } from './netCheck';
 import { Decoder, encode } from './wire';
 import { newRoomCode } from './roomCode';
 
@@ -11,12 +12,19 @@ import { newRoomCode } from './roomCode';
  * the database instead (the relay).
  *
  * rooms/<code>: owner (DM uid), open, createdAt,
- *   signal/<player uid>: { name, sid, offer?, answer?: {sid, sdp}, relay?, full? }
+ *   signal/<player uid>: { name, sid, offer?, answer?: {sid, sdp, net}, relay?, full? }
  *   relay/<player uid>/toPlayer|toDm/<push id>: frame text
  */
 
 export const MAX_PLAYERS = 12;
 export const DIRECT_WAIT_MS = 8000;
+/** After a player moves to the relay, the direct link keeps trying this much longer (it may just be slow to form). */
+export const BACKGROUND_MS = 60_000;
+/** A player on the relay tries a direct link again this often. */
+export const RETRY_MS = 180_000;
+/** The DM gives up on one try at a direct link after this long. */
+const ATTEMPT_MS = DIRECT_WAIT_MS + BACKGROUND_MS + 10_000;
+const NO_NET: NetInfo = { kind: 'none', host: 0, pub: 0 };
 /** The relay sends scene and camera updates at most this often. */
 export const RELAY_GAP_MS = 200;
 const BACKLOG = 1 << 20;
@@ -26,6 +34,9 @@ export interface RoomPlayer {
   uid: string;
   name: string;
   status: PeerStatus;
+  /** On the relay: why there is no direct link (reported by the player), and what each side's network looks like. */
+  why?: LinkWhy;
+  details?: string;
 }
 
 /** Comings and goings, for the DM's notices. `back`: linked again soon after losing the link. */
@@ -43,17 +54,24 @@ export function relayPipe(db: SignalDb, base: string, out: string, inbox: string
   const msgFns: ((t: string) => void)[] = [];
   const closeFns: (() => void)[] = [];
   let closed = false;
+  // Frames that arrive before anyone listens wait for the first listener.
+  const early: string[] = [];
   const off = db.onChildAdded(`${base}/${inbox}`, (key, value) => {
     if (closed) return;
     void db.remove(`${base}/${inbox}/${key}`);
-    if (typeof value === 'string') msgFns.forEach((f) => f(value));
+    if (typeof value !== 'string') return;
+    if (msgFns.length) msgFns.forEach((f) => f(value));
+    else early.push(value);
   });
   return {
     kind: 'relay',
     send: (t) => {
       if (!closed) void db.push(`${base}/${out}`, t).catch(() => {});
     },
-    onMessage: (fn) => void msgFns.push(fn),
+    onMessage: (fn) => {
+      msgFns.push(fn);
+      early.splice(0).forEach((t) => fn(t));
+    },
     onClose: (fn) => void closeFns.push(fn),
     buffered: () => 0,
     close: () => {
@@ -161,7 +179,12 @@ interface Peer {
   status: PeerStatus;
   pipe: Pipe | null;
   out: Outbox | null;
-  closeRtc?: () => void;
+  /** Direct-link tries still going (each can be stopped). */
+  tries: Set<() => void>;
+  /** The last offer answered (the entry is read again on every change). */
+  answered?: string;
+  why?: LinkWhy;
+  details?: string;
   lastHeard: number;
 }
 
@@ -171,6 +194,8 @@ interface SignalEntry {
   offer?: string;
   relay?: boolean;
 }
+
+const stopTries = (p: Peer) => [...p.tries].forEach((f) => f());
 
 /** Turns a map picture into the one sent to players (smaller if possible). Injected so tests skip the canvas. */
 export type MapPrep = (blob: Blob) => Promise<Blob>;
@@ -275,60 +300,112 @@ export class RoomHost implements Transport {
           void this.db.update(`${room(this.code)}/signal/${uid}`, { full: true });
           continue;
         }
-        const peer: Peer = { uid, name: cleanName(e.name), sid: e.sid, status: 'connecting', pipe: null, out: null, lastHeard: Date.now() };
+        const peer: Peer = { uid, name: cleanName(e.name), sid: e.sid, status: 'connecting', pipe: null, out: null, tries: new Set(), lastHeard: Date.now() };
         this.peers.set(uid, peer);
         this.emitPeers();
         if (e.relay) this.useRelay(peer);
-        else if (e.offer) void this.answer(peer, e.offer);
-      } else if (e.relay && known.status !== 'relay' && known.status !== 'direct') {
-        this.useRelay(known);
-      } else if (e.offer && known.status === 'connecting' && !known.closeRtc && !e.relay) {
-        void this.answer(known, e.offer);
+        if (e.offer) this.answerEntry(peer, e.offer);
+      } else {
+        if (e.relay && known.status === 'connecting') this.useRelay(known);
+        if (e.offer && known.status !== 'direct') this.answerEntry(known, e.offer);
       }
     }
     // A player whose entry vanished left the database: that ends a relay link (direct links say goodbye themselves).
     // A player who just linked directly also removes its entry, possibly before our side of the link has opened.
     for (const [uid, p] of this.peers) {
       if (all[uid] || p.status === 'direct') continue;
-      if (p.status === 'connecting' && p.closeRtc) {
+      if (p.tries.size) {
         setTimeout(() => {
-          if (this.peers.get(uid) === p && p.status === 'connecting') this.drop(uid, true, true, 'lost');
+          if (this.peers.get(uid) === p && p.status !== 'direct') this.drop(uid, true, true, 'lost');
         }, DIRECT_WAIT_MS);
       } else this.drop(uid, true, true, 'lost');
     }
   }
 
-  private async answer(peer: Peer, offer: string): Promise<void> {
-    if (!this.rtc) return; // the player will switch to the relay
-    peer.closeRtc = () => {};
+  /** Answers the offer in a player's entry (once per offer). */
+  private answerEntry(peer: Peer, offer: string): void {
+    if (peer.answered === offer) return;
+    peer.answered = offer;
+    void this.tryDirect(peer, offer, (sdp, net) =>
+      this.db.update(`${room(this.code)}/signal/${peer.uid}`, { answer: { sid: peer.sid, sdp, net } }),
+    );
+  }
+
+  /**
+   * One try at a direct link: answers the player's offer through `reply`, then waits for the link. It keeps going
+   * while the player uses the relay, and the player moves over to it when it opens.
+   */
+  private async tryDirect(peer: Peer, offer: string, reply: (sdp: string, net: NetInfo) => Promise<void> | void): Promise<void> {
+    if (!this.rtc) {
+      // The player hears at once that this browser can't link directly, and uses the relay.
+      await Promise.resolve(reply('', NO_NET)).catch(() => {});
+      return;
+    }
+    let side: { close(): void } | null = null;
+    let over = false;
+    const end = () => {
+      over = true;
+      clearTimeout(timer);
+      peer.tries.delete(stop);
+    };
+    const stop = () => {
+      side?.close();
+      end();
+    };
+    const timer = setTimeout(stop, ATTEMPT_MS);
+    peer.tries.add(stop);
+    const mine = () => this.peers.get(peer.uid) === peer && !this.closed;
     try {
       const a = await this.rtc.answer(offer);
-      peer.closeRtc = a.close;
-      if (this.peers.get(peer.uid) !== peer) return a.close();
-      await this.db.update(`${room(this.code)}/signal/${peer.uid}`, { answer: { sid: peer.sid, sdp: a.sdp } });
+      side = a;
+      if (over || !mine()) return stop();
+      await reply(a.sdp, a.net);
       const pipe = await a.open;
-      if (this.peers.get(peer.uid) !== peer || peer.status === 'relay') return pipe.close();
+      end();
+      if (!mine() || peer.status === 'direct') return pipe.close();
       this.attach(peer, pipe, 'direct');
     } catch {
-      /* no direct link: the player falls back to the relay */
+      end(); // no direct link this time: the player stays on (or moves to) the relay
     }
   }
 
   private useRelay(peer: Peer): void {
-    peer.closeRtc?.();
     const pipe = relayPipe(this.db, `${room(this.code)}/relay/${peer.uid}`, 'toPlayer', 'toDm');
     this.attach(peer, pipe, 'relay');
   }
 
   private attach(peer: Peer, pipe: Pipe, status: PeerStatus): void {
-    peer.pipe?.close();
+    const old = peer.pipe;
+    const oldOut = peer.out;
+    // The new pipe goes in first, so closing the old one isn't taken as losing the player.
     peer.pipe = pipe;
     peer.status = status;
     peer.lastHeard = Date.now();
     peer.out = new Outbox(pipe, status === 'relay' ? RELAY_GAP_MS : 0);
+    oldOut?.close();
+    old?.close();
+    if (status === 'direct') {
+      peer.why = undefined;
+      peer.details = undefined;
+      // Moved over from the relay: clear what is left of it.
+      if (old?.kind === 'relay') void this.db.remove(`${room(this.code)}/relay/${peer.uid}`).catch(() => {});
+    }
     readPipe(pipe, (m) => {
       if (m.type === 'bye') this.drop(peer.uid, true, true, 'left');
-      else if (m.type !== 'hello') {
+      else if (m.type === 'link') {
+        if (peer.status !== 'relay') return;
+        peer.why = cleanWhy(m.why) ?? undefined;
+        peer.details = netDetails(cleanNet(m.dm), cleanNet(m.player));
+        this.emitPeers();
+      } else if (m.type === 'rtc-offer') {
+        if (peer.status !== 'relay' || peer.pipe !== pipe || typeof m.sdp !== 'string' || m.sdp.length > 20000) return;
+        const id = m.id;
+        void this.tryDirect(peer, m.sdp, (sdp, net) => {
+          if (peer.pipe === pipe) peer.out?.send({ type: 'rtc-answer', id, sdp, net });
+        });
+      } else if (m.type === 'rtc-answer') {
+        /* players don't send these */
+      } else if (m.type !== 'hello') {
         this.subs.forEach((f) => f(m));
         const from = { uid: peer.uid, name: peer.name, status: peer.status };
         this.playerSubs.forEach((f) => f(m, from));
@@ -382,7 +459,7 @@ export class RoomHost implements Transport {
     setTimeout(() => {
       p.out?.close();
       p.pipe?.close();
-      p.closeRtc?.();
+      stopTries(p);
       if (p.status === 'relay') void this.db.remove(`${room(this.code)}/relay/${uid}`).catch(() => {});
     }, 300);
     void this.db.remove(`${room(this.code)}/signal/${uid}`).catch(() => {});
@@ -420,7 +497,7 @@ export class RoomHost implements Transport {
     }
     p.out?.close();
     if (closePipe) p.pipe?.close();
-    p.closeRtc?.();
+    stopTries(p);
     if (p.status === 'relay') void this.db.remove(`${room(this.code)}/relay/${uid}`).catch(() => {});
     if (emit) this.emitPeers();
   }
@@ -431,7 +508,14 @@ export class RoomHost implements Transport {
   }
 
   players(): RoomPlayer[] {
-    return [...this.peers.values()].map((p) => ({ uid: p.uid, name: p.name, status: p.status }));
+    return [...this.peers.values()].map((p) => {
+      const r: RoomPlayer = { uid: p.uid, name: p.name, status: p.status };
+      if (p.status === 'relay' && p.why) {
+        r.why = p.why;
+        r.details = p.details;
+      }
+      return r;
+    });
   }
 
   /** Messages from players (e.g. moving their token), with who sent them. */
@@ -497,7 +581,7 @@ export class RoomHost implements Transport {
       peers.forEach((p) => {
         p.out?.close();
         p.pipe?.close();
-        p.closeRtc?.();
+        stopTries(p);
       });
       void this.db.get(`${path}/createdAt`).then((at) => {
         if (at !== this.claimedAt) return; // someone (maybe this browser again) has reopened it since
@@ -537,6 +621,15 @@ export interface GuestOptions {
   /** Skip the direct link (testing the relay). */
   forceRelay?: boolean;
   directWaitMs?: number;
+  backgroundMs?: number;
+  retryMs?: number;
+}
+
+/** One try at a direct link, from the player's side. */
+interface Try {
+  offer: OfferSide;
+  answered: boolean;
+  dm: NetInfo | null;
 }
 
 /** A player's side: finds the room, links to the DM (directly, else through the relay) and stays linked. */
@@ -553,6 +646,11 @@ export class RoomGuest implements Transport {
   private lastHeard = 0;
   private beat: ReturnType<typeof setInterval> | null = null;
   private sid = '';
+  /** On the relay: why there is no direct link. */
+  why: LinkWhy | null = null;
+  private whySubs = new Set<(w: LinkWhy | null) => void>();
+  private retry: (Try & { id: number }) | null = null;
+  private tryIds = 0;
 
   constructor(
     private db: SignalDb,
@@ -572,6 +670,25 @@ export class RoomGuest implements Transport {
     this.statusSubs.add(fn);
     fn(this.status);
     return () => this.statusSubs.delete(fn);
+  }
+
+  /** Why this player is on the relay (null when linked directly or not known). */
+  onWhy(fn: (w: LinkWhy | null) => void): () => void {
+    this.whySubs.add(fn);
+    fn(this.why);
+    return () => this.whySubs.delete(fn);
+  }
+
+  private setWhy(w: LinkWhy | null, t?: Try | null, player?: NetInfo | null): void {
+    if (this.why !== w) {
+      this.why = w;
+      this.whySubs.forEach((f) => f(w));
+    }
+    if (w && this.status === 'relay') this.out?.send({ type: 'link', why: w, player: player ?? t?.offer.net ?? null, dm: t?.dm ?? null });
+  }
+
+  private reason(t: Try, final: boolean): LinkWhy {
+    return relayReason({ player: t.offer.net, dm: t.dm, answered: t.answered, final });
   }
 
   /** Starts joining; status changes report progress. */
@@ -646,40 +763,146 @@ export class RoomGuest implements Transport {
         }
       }),
     );
-    if (this.opts.forceRelay || !this.rtc) return this.useRelay(base, attempt);
-    let offer;
+    if (this.opts.forceRelay) return this.useRelay(base, attempt);
+    if (!this.rtc) {
+      this.useRelay(base, attempt);
+      return this.setWhy('player-off', null, { kind: 'none', host: 0, pub: 0 });
+    }
+    let offer: OfferSide;
     try {
       offer = await this.rtc.offer();
     } catch {
-      return this.useRelay(base, attempt);
+      this.useRelay(base, attempt);
+      return this.setWhy('player-off', null, { kind: 'none', host: 0, pub: 0 });
     }
     if (stale()) return offer.close();
-    let accepted = false;
+    const t: Try = { offer, answered: false, dm: null };
+    const waitMs = this.opts.directWaitMs ?? DIRECT_WAIT_MS;
+    const bgMs = this.opts.backgroundMs ?? BACKGROUND_MS;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    this.attemptOffs.push(() => {
+      timers.forEach(clearTimeout);
+      if (this.status !== 'direct') offer.close();
+    });
+    // The relay now; the direct link keeps trying for a while, and the player moves over if it opens.
+    const toRelay = () => {
+      if (stale() || this.pipe) return;
+      this.useRelay(base, attempt);
+      const why = this.reason(t, false);
+      this.setWhy(why, t);
+      if (hopeless(why)) return offer.close();
+      timers.push(
+        setTimeout(() => {
+          if (stale() || this.status !== 'relay') return;
+          offer.close();
+          this.setWhy(this.reason(t, true), t);
+          this.scheduleRetry(attempt);
+        }, bgMs),
+      );
+    };
     this.attemptOffs.push(
       this.db.onValue(`${base}/answer`, (a) => {
-        const ans = a as { sid?: string; sdp?: string } | null;
-        if (accepted || !ans?.sdp || ans.sid !== this.sid || stale()) return;
-        accepted = true;
+        const ans = a as { sid?: string; sdp?: string; net?: unknown } | null;
+        if (t.answered || !ans || typeof ans.sdp !== 'string' || ans.sid !== this.sid || stale()) return;
+        t.answered = true;
+        t.dm = cleanNet(ans.net);
+        if (!ans.sdp) {
+          // The DM's browser can't link directly: no point waiting.
+          t.dm ??= { kind: 'none', host: 0, pub: 0 };
+          if (this.status === 'relay') this.setWhy(this.reason(t, true), t);
+          else toRelay();
+          return;
+        }
         void offer.accept(ans.sdp).catch(() => {});
       }),
     );
-    const timer = setTimeout(() => {
-      if (stale() || this.pipe) return;
-      offer.close();
-      this.useRelay(base, attempt);
-    }, this.opts.directWaitMs ?? DIRECT_WAIT_MS);
-    this.attemptOffs.push(() => clearTimeout(timer));
+    timers.push(setTimeout(toRelay, waitMs));
     void this.db.update(base, { offer: offer.sdp }).catch(() => {});
     offer.open.then(
       (pipe) => {
-        if (stale() || this.pipe) return pipe.close();
-        clearTimeout(timer);
-        this.attach(pipe, 'direct');
-        // Linked: leave the database (it only counts connections that stay), until we need it again.
-        void this.db.cancelOnDisconnect(base).then(() => this.db.remove(base)).finally(() => this.db.goOffline());
+        if (stale() || this.status === 'direct') return pipe.close();
+        this.goDirect(pipe, base);
       },
       () => {},
     );
+  }
+
+  /** A direct link opened (at first, or later while on the relay). */
+  private goDirect(pipe: Pipe, base: string): void {
+    const old = this.pipe;
+    this.out?.close();
+    this.attach(pipe, 'direct');
+    old?.close();
+    this.retry = null;
+    this.setWhy(null);
+    // Linked: leave the database (it only counts connections that stay), until we need it again.
+    const relay = `${room(this.code)}/relay/${this.db.uid}`;
+    void this.db
+      .cancelOnDisconnect(base)
+      .then(() => this.db.remove(base))
+      .then(() => (old?.kind === 'relay' ? this.db.remove(relay) : undefined))
+      .catch(() => {})
+      .finally(() => {
+        if (this.status === 'direct') this.db.goOffline();
+      });
+  }
+
+  /** On the relay: try a direct link again later (the offer and answer go through the relay itself). */
+  private scheduleRetry(attempt: number): void {
+    if (!this.rtc || hopeless(this.why)) return;
+    const rtc = this.rtc;
+    const stale = () => attempt !== this.attempt || this.closed || this.status !== 'relay';
+    const base = `${room(this.code)}/signal/${this.db.uid}`;
+    const timer = setTimeout(async () => {
+      if (stale()) return;
+      let offer: OfferSide;
+      try {
+        offer = await rtc.offer();
+      } catch {
+        return;
+      }
+      if (stale()) return offer.close();
+      const id = ++this.tryIds;
+      const t = { id, offer, answered: false, dm: null };
+      this.retry = t;
+      this.out?.send({ type: 'rtc-offer', id, sdp: offer.sdp });
+      const done = setTimeout(() => {
+        if (this.retry === t) this.retry = null;
+        if (stale()) return;
+        offer.close();
+        // Keep the reason shown unless this try learned something new.
+        if (t.answered) this.setWhy(this.reason(t, true), t);
+        this.scheduleRetry(attempt);
+      }, (this.opts.directWaitMs ?? DIRECT_WAIT_MS) + (this.opts.backgroundMs ?? BACKGROUND_MS));
+      this.attemptOffs.push(() => {
+        clearTimeout(done);
+        if (this.status !== 'direct') offer.close();
+      });
+      offer.open.then(
+        (pipe) => {
+          if (stale()) return pipe.close();
+          clearTimeout(done);
+          this.goDirect(pipe, base);
+        },
+        () => {},
+      );
+    }, this.opts.retryMs ?? RETRY_MS);
+    this.attemptOffs.push(() => clearTimeout(timer));
+  }
+
+  private onRetryAnswer(m: Extract<SyncMessage, { type: 'rtc-answer' }>): void {
+    const t = this.retry;
+    if (!t || t.id !== m.id || t.answered || typeof m.sdp !== 'string') return;
+    t.answered = true;
+    t.dm = cleanNet(m.net);
+    if (!m.sdp) {
+      this.retry = null;
+      t.offer.close();
+      t.dm ??= { kind: 'none', host: 0, pub: 0 };
+      this.setWhy(this.reason(t, true), t);
+      return;
+    }
+    void t.offer.accept(m.sdp).catch(() => {});
   }
 
   private useRelay(base: string, attempt: number): void {
@@ -705,6 +928,7 @@ export class RoomGuest implements Transport {
     this.out = new Outbox(pipe, status === 'relay' ? RELAY_GAP_MS : 0);
     this.lastHeard = Date.now();
     readPipe(pipe, (m) => {
+      if (m.type === 'rtc-answer') return this.onRetryAnswer(m);
       if (m.type === 'removed') {
         this.dropLink();
         this.set('removed');

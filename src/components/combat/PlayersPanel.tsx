@@ -1,3 +1,4 @@
+import { whyText } from '../../sync/netCheck';
 import type { Camera, Scenario } from '../../types';
 import { DEFAULT_PLAYERS } from '../../types';
 import type { ScenarioStore } from '../../hooks/useScenario';
@@ -133,7 +134,7 @@ function RemoteRoom({ info }: { info: RemoteInfo }) {
           <li key={p.uid} className={`room-player ${p.status}`}>
             <span className="dot" aria-hidden="true" />
             <span className="name">{p.name}</span>
-            <span className="via" title={p.status === 'relay' ? 'Their network blocks direct links; updates go through the relay and may be slower.' : undefined}>
+            <span className="via" title={p.status === 'relay' ? 'No direct link to this player: updates go through the relay and may be slower.' : undefined}>
               {STATUS_LABEL[p.status]}
             </span>
             <PlayerTokens info={info} name={p.name} />
@@ -145,6 +146,16 @@ function RemoteRoom({ info }: { info: RemoteInfo }) {
                 <button type="button" className="small danger room-remove-yes" onClick={() => { setConfirmRemove(null); info.onRemove(p.uid); }}>Remove</button>
                 <button type="button" className="small" onClick={() => setConfirmRemove(null)}>Cancel</button>
               </div>
+            )}
+            {p.status === 'relay' && p.why && (
+              p.details && p.why !== 'trying' ? (
+                <details className="room-why">
+                  <summary>{whyText(p.why, 'dm')}</summary>
+                  <span className="room-why-details">{p.details}</span>
+                </details>
+              ) : (
+                <span className="room-why">{whyText(p.why, 'dm')}</span>
+              )
             )}
           </li>
         ))}

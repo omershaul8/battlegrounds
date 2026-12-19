@@ -85,13 +85,18 @@ describe('wire frames', () => {
   });
 });
 
-function setup(opts: { blocked?: boolean } = {}) {
+function setup(opts: Parameters<typeof fakeRtc>[0] & { backgroundMs?: number; retryMs?: number; directWaitMs?: number; dmRtc?: boolean } = {}) {
   const server = fakeServer();
   const rtc = fakeRtc(opts);
-  const host = new RoomHost(server.client('dm'), rtc);
+  const host = new RoomHost(server.client('dm'), opts.dmRtc === false ? null : rtc);
   const join = (name: string, uid = name, forceRelay = false, code = host.code) => {
     const db = server.client(uid);
-    const g = new RoomGuest(db, rtc, code, name, { forceRelay, directWaitMs: 50 });
+    const g = new RoomGuest(db, rtc, code, name, {
+      forceRelay,
+      directWaitMs: opts.directWaitMs ?? 50,
+      backgroundMs: opts.backgroundMs,
+      retryMs: opts.retryMs,
+    });
     const got: SyncMessage[] = [];
     const statuses: GuestStatus[] = [];
     g.subscribe((m) => got.push(m));
@@ -292,5 +297,73 @@ describe('remote room', () => {
     host.sendScene('a', null);
     await until(() => n(a.got).includes(2));
     host.close();
+  });
+
+  it('a slow direct link: the player starts on the relay and moves over when the link opens', async () => {
+    const { host, join, server } = setup({ delayMs: 300 });
+    await host.open();
+    const events: RoomEvent[] = [];
+    host.onPlayerEvent((e) => events.push(e));
+    host.send({ type: 'map', mapId: 'm1', blob: new Blob([new Uint8Array([1])], { type: 'image/png' }) });
+    host.send(scene(1));
+    const p = join('Ana');
+    const whys: (string | null)[] = [];
+    p.g.onWhy((w) => whys.push(w));
+    await until(() => p.g.status === 'relay');
+    expect(p.g.why).toBe('trying');
+    await until(() => host.players()[0]?.why === 'trying');
+    await until(() => p.g.status === 'direct', 2000);
+    await until(() => host.players()[0]?.status === 'direct');
+    expect(host.players()[0].why).toBeUndefined();
+    expect(p.g.why).toBeNull();
+    expect(whys).toEqual([null, 'trying', null]);
+    // The player left the database, and the relay's leftovers are gone.
+    await until(() => !p.db.online);
+    const at = (path: string) => path.split('/').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], server.tree);
+    await until(() => at(`rooms/${host.code}/signal/Ana`) === undefined);
+    await until(() => at(`rooms/${host.code}/relay/Ana`) === undefined);
+    // Still the same player: joined once, never lost.
+    await wait(100);
+    expect(events.map((e) => e.kind)).toEqual(['joined']);
+    expect(host.players()).toHaveLength(1);
+    p.got.length = 0;
+    host.send(scene(7));
+    await until(() => p.got.some((m) => m.type === 'scene' && (m.scene as unknown as { n: number }).n === 7));
+    host.close();
+  });
+
+  it('a blocked link: the reason turns from "trying" to "failed", and a later try links directly', async () => {
+    const { host, join, rtc } = setup({ blocked: true, backgroundMs: 150, retryMs: 200 });
+    await host.open();
+    host.send({ type: 'standby' });
+    const p = join('Bo');
+    await until(() => p.g.status === 'relay');
+    await until(() => host.players()[0]?.why === 'failed', 2000);
+    expect(p.g.why).toBe('failed');
+    expect(host.players()[0].details).toContain('public address found');
+    // The network lets direct links through now: the next try (offer and answer through the relay) links.
+    rtc.blocked = false;
+    await until(() => p.g.status === 'direct', 3000);
+    await until(() => host.players()[0]?.status === 'direct');
+    expect(p.g.why).toBeNull();
+    host.close();
+  });
+
+  it('reports a strict router at once, and that the DM\'s browser has direct links off', async () => {
+    const a = setup({ blocked: true, answerNet: 'strict' });
+    await a.host.open();
+    const p = a.join('Cy');
+    await until(() => a.host.players()[0]?.why === 'dm-strict');
+    expect(p.g.why).toBe('dm-strict');
+    a.host.close();
+
+    const b = setup({ dmRtc: false, directWaitMs: 5000 });
+    await b.host.open();
+    const q = b.join('Di');
+    // No waiting for the timer: the DM's answer says there is nothing to link to.
+    await until(() => q.g.status === 'relay', 1000);
+    await until(() => b.host.players()[0]?.why === 'dm-off');
+    expect(q.g.why).toBe('dm-off');
+    b.host.close();
   });
 });

@@ -1,3 +1,4 @@
+import { whyText, type LinkWhy } from '../sync/netCheck';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Camera, Point, TemplateKind, View } from '../types';
 import type { PlayerScene } from '../lib/playerView';
@@ -585,6 +586,7 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
   }, [note]);
   const [relaySince, setRelaySince] = useState(0);
   const [relayOpen, setRelayOpen] = useState(false);
+  const [relayWhy, setRelayWhy] = useState<LinkWhy | null>(null);
   const [, setNow] = useState(0);
 
   useEffect(() => {
@@ -604,6 +606,7 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
       if (st === 'relay') setRelaySince(Date.now());
     });
   }, [guest]);
+  useEffect(() => (guest ? guest.onWhy(setRelayWhy) : undefined), [guest]);
 
   // In full screen the relay notice shows only for a few seconds after the relay starts.
   useEffect(() => {
@@ -791,13 +794,14 @@ export default function PlayersPage({ guest, onLeave }: { guest?: RoomGuest | nu
       {showRelay && (
         <button type="button" id="relay-chip" className={`relay-chip${relayOpen ? ' open' : ''}`} aria-expanded={relayOpen}
           onClick={() => setRelayOpen((o) => !o)}
-          title="Your network blocks direct links to the DM's computer, so updates go through a relay server.">
+          title="No direct link to the DM's computer yet, so updates go through a relay server.">
           <span className="relay-dot" aria-hidden="true" />
-          Connected via relay · may be slower
+          Connected via relay · {relayWhy === 'trying' ? 'trying a direct link' : 'may be slower'}
           {relayOpen && (
             <span className="relay-more">
-              Your network (often a work, school or mobile network) blocks direct links to the DM&rsquo;s computer, so
-              updates go through a relay server instead. Everything still works; moves may just show up a little later.
+              {relayWhy ? `${whyText(relayWhy, 'player')} ` : ''}
+              Updates go through a relay server instead of straight to the DM&rsquo;s computer. Everything still works;
+              moves may just show up a little later.{relayWhy && relayWhy !== 'dm-off' && relayWhy !== 'player-off' ? ' A direct link is tried again every few minutes.' : ''}
             </span>
           )}
         </button>

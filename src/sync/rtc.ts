@@ -4,6 +4,8 @@
  * Tests use `fakeRtc()`, which links in memory and can pretend the network blocks direct links.
  */
 
+import { netFromSdp, type NetInfo, type NetKind } from './netCheck';
+
 /** A two-way text pipe (a data channel, or the relay through the database). */
 export interface Pipe {
   send(text: string): void;
@@ -17,12 +19,18 @@ export interface Pipe {
 
 export interface OfferSide {
   sdp: string;
+  /** What this side's network looks like (from its own candidates). */
+  net: NetInfo;
+  /** How the link check is going (RTCIceConnectionState). */
+  ice(): string;
   accept(answerSdp: string): Promise<void>;
   open: Promise<Pipe>;
   close(): void;
 }
 export interface AnswerSide {
   sdp: string;
+  net: NetInfo;
+  ice(): string;
   open: Promise<Pipe>;
   close(): void;
 }
@@ -105,8 +113,11 @@ export function browserRtc(): Rtc | null {
       open.catch(() => {});
       await pc.setLocalDescription(await pc.createOffer());
       await gathered(pc);
+      const sdp = pc.localDescription!.sdp;
       return {
-        sdp: pc.localDescription!.sdp,
+        sdp,
+        net: netFromSdp(sdp),
+        ice: () => pc.iceConnectionState,
         accept: (sdp) => pc.setRemoteDescription({ type: 'answer', sdp }),
         open,
         close: () => pc.close(),
@@ -124,7 +135,8 @@ export function browserRtc(): Rtc | null {
       await pc.setRemoteDescription({ type: 'offer', sdp: offerSdp });
       await pc.setLocalDescription(await pc.createAnswer());
       await gathered(pc);
-      return { sdp: pc.localDescription!.sdp, open, close: () => pc.close() };
+      const sdp = pc.localDescription!.sdp;
+      return { sdp, net: netFromSdp(sdp), ice: () => pc.iceConnectionState, open, close: () => pc.close() };
     },
   };
 }
@@ -153,28 +165,51 @@ export function pipePair(kind: Pipe['kind'] = 'direct'): [Pipe, Pipe] {
   return [side(a, b), side(b, a)];
 }
 
-/** In-memory WebRTC for tests. `blocked` = the network never lets a direct link through. */
-export function fakeRtc(opts: { blocked?: boolean } = {}): Rtc & { blocked: boolean } {
-  const pending = new Map<string, { resolve: (p: Pipe) => void; peer?: (p: Pipe) => void }>();
+/**
+ * In-memory WebRTC for tests. `blocked` = the network never lets a direct link through (can be changed later);
+ * `delayMs` = links take this long to open; `offerNet` / `answerNet` = what each side's network looks like.
+ */
+export function fakeRtc(
+  opts: { blocked?: boolean; delayMs?: number; offerNet?: NetKind; answerNet?: NetKind } = {},
+): Rtc & { blocked: boolean; delayMs: number } {
+  const pending = new Map<string, { resolve: (p: Pipe) => void; peer?: (p: Pipe) => void; state: string }>();
   let n = 0;
+  const net = (kind: NetKind = 'open'): NetInfo => ({ kind, host: kind === 'none' ? 0 : 1, pub: kind === 'open' || kind === 'strict' ? 1 : 0 });
   const rtc = {
     blocked: !!opts.blocked,
+    delayMs: opts.delayMs ?? 0,
     async offer(): Promise<OfferSide> {
       const sdp = `fake-offer-${n++}`;
       let resolve!: (p: Pipe) => void;
       const open = new Promise<Pipe>((r) => (resolve = r));
-      pending.set(sdp, { resolve });
+      const e = { resolve, state: 'new' } as { resolve: (p: Pipe) => void; peer?: (p: Pipe) => void; state: string };
+      pending.set(sdp, e);
       return {
         sdp,
+        net: net(opts.offerNet),
+        ice: () => e.state,
         accept: async () => {
-          const e = pending.get(sdp);
-          if (!e || rtc.blocked) return;
-          const [mine, theirs] = pipePair();
-          e.resolve(mine);
-          e.peer?.(theirs);
+          if (!pending.has(sdp)) return;
+          e.state = 'checking';
+          if (rtc.blocked) {
+            setTimeout(() => {
+              if (e.state === 'checking') e.state = 'failed';
+            }, rtc.delayMs + 20);
+            return;
+          }
+          setTimeout(() => {
+            if (!pending.has(sdp)) return;
+            e.state = 'connected';
+            const [mine, theirs] = pipePair();
+            e.resolve(mine);
+            e.peer?.(theirs);
+          }, rtc.delayMs);
         },
         open,
-        close: () => pending.delete(sdp),
+        close: () => {
+          pending.delete(sdp);
+          e.state = 'closed';
+        },
       };
     },
     async answer(offerSdp: string): Promise<AnswerSide> {
@@ -182,7 +217,7 @@ export function fakeRtc(opts: { blocked?: boolean } = {}): Rtc & { blocked: bool
       const open = new Promise<Pipe>((r) => (resolve = r));
       const e = pending.get(offerSdp);
       if (e) e.peer = resolve;
-      return { sdp: `answer-to-${offerSdp}`, open, close: () => {} };
+      return { sdp: `answer-to-${offerSdp}`, net: net(opts.answerNet), ice: () => e?.state ?? 'new', open, close: () => {} };
     },
   };
   return rtc;

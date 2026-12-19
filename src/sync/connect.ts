@@ -8,6 +8,8 @@ const params = () => new URLSearchParams(window.location.search);
 export const fakeRoom = import.meta.env.DEV && params().has('fakeRoom');
 /** Dev builds only: `?forceRelay` makes a player skip the direct link. */
 export const forceRelay = import.meta.env.DEV && params().has('forceRelay');
+/** Dev builds only: `?blockDirect` makes this browser's direct links never open (the relay with a reason). */
+const blockDirect = import.meta.env.DEV && params().has('blockDirect');
 
 let fake: FakeServer | null = null;
 let fakeClient: Promise<SignalDb> | null = null;
@@ -29,5 +31,7 @@ export async function roomDb(): Promise<SignalDb> {
 }
 
 export function roomRtc(): Rtc | null {
-  return browserRtc();
+  const rtc = browserRtc();
+  if (!rtc || !blockDirect) return rtc;
+  return { ...rtc, offer: async () => ({ ...(await rtc.offer()), accept: async () => {} }) };
 }

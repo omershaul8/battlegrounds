@@ -642,6 +642,9 @@ button.linkish:hover { background: none; color: var(--fg); }
 :root.lite .room-notice { animation: none; }
 .room-player { flex-wrap: wrap; }
 .room-player .room-remove { flex: none; }
+.room-player .room-why { flex-basis: 100%; padding-left: 14px; font-size: 12px; color: var(--muted); line-height: 1.35; }
+.room-player .room-why summary { cursor: pointer; }
+.room-player .room-why-details { display: block; margin-top: 2px; opacity: 0.85; }
 .room-player .room-confirm { flex-basis: 100%; display: flex; gap: 6px; flex-wrap: wrap; padding: 2px 0 4px 14px; }
 .sub-check { margin-left: 22px; }
 .players-controls .players-share { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; font-size: 13px;

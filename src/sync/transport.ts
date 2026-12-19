@@ -2,6 +2,7 @@ import type { PlayerScene, SharedRoll } from '../lib/playerView';
 import type { Camera, Token } from '../types';
 import type { MovementReach } from '../lib/renderScene';
 import type { PlayerMeasure } from '../lib/measures';
+import type { LinkWhy, NetInfo } from './netCheck';
 
 /** Messages between the DM screen and players screens. */
 export type SyncMessage =
@@ -47,7 +48,13 @@ export type SyncMessage =
   /** Remote play, player → DM: their initiative roll (fills their place in the turn order). */
   | { type: 'initiative'; tokenId: string; total: number; text: string }
   /** Remote play, player → DM: drag my token to this square. `start` begins a new move (one undo step for the DM). */
-  | { type: 'move'; tokenId: string; x: number; y: number; start?: boolean };
+  | { type: 'move'; tokenId: string; x: number; y: number; start?: boolean }
+  /** Player → DM (remote, on the relay): why there is no direct link, and what each side's network looks like. */
+  | { type: 'link'; why: LinkWhy | null; player: NetInfo | null; dm: NetInfo | null }
+  /** Player → DM over the relay: another try at a direct link. */
+  | { type: 'rtc-offer'; id: number; sdp: string }
+  /** DM → player over the relay: the answer to that try (sdp '' = the DM's browser can't link directly). */
+  | { type: 'rtc-answer'; id: number; sdp: string; net: NetInfo | null };
 
 /** One of a remote player's tokens, as the DM tells them about it. */
 export interface OwnToken {
