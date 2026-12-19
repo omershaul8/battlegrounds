@@ -378,7 +378,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Icons from game-icons.net (CC BY 3.0): keep the credit (sidebar + README).
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
-## Current state (2026-12-13)
+## Current state (2026-12-19)
 - Pushed through v1.93: v1.75 remote players step 1, v1.76 Firebase config + unreachable-server message, v1.77 Firebase
   Hosting (battlegrounds-vtt.web.app), v1.79 explicit canvas clear in `prepareCanvas` (iPhone Safari kept old frames,
   sheet #52 Done — confirmed by the user), v1.81 players-screen **Fit** button (`#players-fit`, `fitN` prop → `fitView`
@@ -457,6 +457,21 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   height, so a cube from a square's middle includes its corner squares); a cone counts squares ≥¼ covered (15 ft
   cone = 1,3,3 squares; 30 ft = 1,3,3,5,5,7); circles/lines stay ≥½. Range tool without a token shows
   `#measure-range-note`. Players' planned areas/range rings are drawn over the fog, under the tokens.
+  v1.108 summary. **v1.109** (#69 step 1, after a game where all 4 home players ended on the relay): `src/sync/netCheck.ts`
+  reads each side's ICE candidates (`netFromSdp`: none = direct links off / local = STUN lookup blocked / strict = same
+  socket gets different public ports (symmetric NAT; Chrome grouped by foundation, Firefox by raddr:rport) / open);
+  `relayReason` → `LinkWhy` (trying, dm-off, player-off, dm-local, player-local, dm-strict, player-strict, both-strict,
+  failed, no-reply), `whyText(why, 'dm'|'player')`, `netDetails`. rtc.ts Offer/AnswerSide have `net` and `ice()`;
+  `fakeRtc({blocked, delayMs, offerNet, answerNet})`. Host answers write `answer.net` (allowed by the existing rules); a
+  DM without WebRTC answers sdp '' so players go to the relay at once. Guest: after `DIRECT_WAIT_MS` it moves to the
+  relay but the try continues `BACKGROUND_MS` (60 s); a link that opens later upgrades (`goDirect`: relay closed, relay
+  data and signal entry removed, offline); on the relay a new try every `RETRY_MS` (3 min) with `{type:'rtc-offer'}` /
+  `{type:'rtc-answer'}` sent over the relay; reasons go to the DM as `{type:'link', why, player, dm}`. Host `tryDirect`
+  (per-peer `tries`, grace before dropping a relayed player whose entry vanished while a try runs); `attach` swaps the
+  pipe before closing the old one. `relayPipe` holds frames that arrive before a listener. UI: `.room-why` line (a
+  `<details>` with the details) in the DM's player list; player relay chip shows the reason (`guest.onWhy`). Dev flag
+  `?blockDirect`. e2e scratchpad `e2e-why.cjs`. Next: the user reads the reason after a real game; step 2 = a TURN server
+  (Cloudflare with a small Worker, or metered.ca) if networks are the cause.
 - The site is live on Firebase Hosting at the new address (sheet #51 Done). Deploy account
   `github-deploy@battlegrounds-517410.iam.gserviceaccount.com` needs Firebase Hosting Admin + **Firebase Viewer** + Cloud
   Run Viewer + API Keys Viewer (the user ran a gcloud script in Cloud Shell; the sandbox can't touch the user's Google
