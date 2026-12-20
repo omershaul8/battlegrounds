@@ -378,7 +378,7 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
 - Icons from game-icons.net (CC BY 3.0): keep the credit (sidebar + README).
 - Pages workflow uses actions on deprecated Node 20 (still works).
 
-## Current state (2026-12-19)
+## Current state (2026-12-20)
 - Pushed through v1.93: v1.75 remote players step 1, v1.76 Firebase config + unreachable-server message, v1.77 Firebase
   Hosting (battlegrounds-vtt.web.app), v1.79 explicit canvas clear in `prepareCanvas` (iPhone Safari kept old frames,
   sheet #52 Done — confirmed by the user), v1.81 players-screen **Fit** button (`#players-fit`, `fitN` prop → `fitView`
@@ -472,6 +472,8 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   `<details>` with the details) in the DM's player list; player relay chip shows the reason (`guest.onWhy`). Dev flag
   `?blockDirect`. e2e scratchpad `e2e-why.cjs`. Next: the user reads the reason after a real game; step 2 = a TURN server
   (Cloudflare with a small Worker, or metered.ca) if networks are the cause.
+  v1.110 summary. **v1.111** (#72) the DM strip's Remove player button is an outlined red "Remove" (`small danger
+  room-remove`, 28 px) on the name row (chosen from 4 options: round ×, Remove text, icon + Remove, ⋯ menu).
 - The site is live on Firebase Hosting at the new address (sheet #51 Done). Deploy account
   `github-deploy@battlegrounds-517410.iam.gserviceaccount.com` needs Firebase Hosting Admin + **Firebase Viewer** + Cloud
   Run Viewer + API Keys Viewer (the user ran a gcloud script in Cloud Shell; the sandbox can't touch the user's Google
