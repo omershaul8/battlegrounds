@@ -85,7 +85,7 @@ describe('wire frames', () => {
   });
 });
 
-function setup(opts: Parameters<typeof fakeRtc>[0] & { backgroundMs?: number; retryMs?: number; directWaitMs?: number; dmRtc?: boolean } = {}) {
+function setup(opts: Parameters<typeof fakeRtc>[0] & { backgroundMs?: number; retryMs?: number; directWaitMs?: number; dmRtc?: boolean; password?: string } = {}) {
   const server = fakeServer();
   const rtc = fakeRtc(opts);
   const host = new RoomHost(server.client('dm'), opts.dmRtc === false ? null : rtc);
@@ -96,6 +96,7 @@ function setup(opts: Parameters<typeof fakeRtc>[0] & { backgroundMs?: number; re
       directWaitMs: opts.directWaitMs ?? 50,
       backgroundMs: opts.backgroundMs,
       retryMs: opts.retryMs,
+      password: opts.password,
     });
     const got: SyncMessage[] = [];
     const statuses: GuestStatus[] = [];
@@ -365,5 +366,53 @@ describe('remote room', () => {
     await until(() => b.host.players()[0]?.why === 'dm-off');
     expect(q.g.why).toBe('dm-off');
     b.host.close();
+  });
+
+  it('a room with a password: no password or a wrong one is turned away, the right one gets in', async () => {
+    const { host, join, server } = setup();
+    await host.open();
+    host.setPassword('  dragon42 ');
+    host.send({ type: 'standby' });
+    const p = join('Ana');
+    await until(() => p.g.status === 'password');
+    expect(host.players()).toEqual([]);
+    // The player's entry is gone, and nothing about the password was ever written.
+    const at = (path: string) => path.split('/').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], server.tree);
+    await until(() => at(`rooms/${host.code}/signal/Ana`) === undefined);
+    expect(JSON.stringify(server.tree)).not.toContain('dragon42');
+    const seen: string[] = [];
+    p.g.onStatus((s) => seen.push(s));
+    p.g.usePassword('dragon');
+    await until(() => p.g.status === 'wrong-password');
+    p.g.usePassword('dragon');
+    await until(() => seen.filter((s) => s === 'wrong-password').length === 2);
+    expect(host.players()).toEqual([]);
+    p.g.usePassword('dragon42');
+    await until(() => p.g.status === 'direct');
+    await until(() => p.got.some((m) => m.type === 'standby'));
+    expect(host.players().map((x) => x.name)).toEqual(['Ana']);
+    // A player who knew it from the start goes straight in; changing it doesn't throw out players already in.
+    const q = join('Bo');
+    await until(() => q.g.status === 'password');
+    host.setPassword('newpass');
+    await wait(100);
+    expect(p.g.status).toBe('direct');
+    q.g.usePassword('newpass');
+    await until(() => q.g.status === 'direct');
+    // No password any more: anyone with the code joins.
+    host.setPassword(undefined);
+    const r = join('Cy');
+    await until(() => r.g.status === 'direct');
+    host.close();
+  });
+
+  it('a player who already knows the password joins without being asked', async () => {
+    const { host, join } = setup({ password: 'dragon42' });
+    await host.open();
+    host.setPassword('dragon42');
+    const p = join('Ana');
+    await until(() => p.g.status === 'direct');
+    expect(p.statuses).not.toContain('password');
+    host.close();
   });
 });

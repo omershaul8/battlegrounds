@@ -18,7 +18,7 @@ export type RoomState =
  * (`code`, saved with `onCode`), so the link players have works every session, and reloading the page reopens the
  * same room (players reconnect by themselves). "New code" makes a fresh one if the link shouldn't work anymore.
  */
-export function useRemoteRoom(enabled: boolean, code: string | undefined, onCode: (code: string) => void) {
+export function useRemoteRoom(enabled: boolean, code: string | undefined, onCode: (code: string) => void, password?: string) {
   const [host, setHost] = useState<RoomHost | null>(null);
   const [state, setState] = useState<RoomState>({ status: 'off' });
   const [players, setPlayers] = useState<RoomPlayer[]>([]);
@@ -28,6 +28,10 @@ export function useRemoteRoom(enabled: boolean, code: string | undefined, onCode
   const endOld = useRef(false);
   const onCodeRef = useRef(onCode);
   onCodeRef.current = onCode;
+  const passwordRef = useRef(password);
+  passwordRef.current = password;
+  // The password applies to players joining from now on (those already in stay).
+  useEffect(() => host?.setPassword(password), [host, password]);
   // A campaign without a code yet gets one (saved with the campaign).
   useEffect(() => {
     if (enabled && !code) onCodeRef.current(newRoomCode());
@@ -43,6 +47,7 @@ export function useRemoteRoom(enabled: boolean, code: string | undefined, onCode
       .then(async (db) => {
         if (cancelled) return;
         h = new RoomHost(db, roomRtc(), code, prepareMapForPlayers, true);
+        h.setPassword(passwordRef.current); // before anyone can join
         // The database waits quietly while it can't connect; don't leave the DM looking at "Opening…" forever.
         const opened = await Promise.race([
           h.open(),

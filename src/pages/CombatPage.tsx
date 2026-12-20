@@ -50,22 +50,29 @@ interface Props {
   /** Remote play: the campaign's room code (absent = none yet) and how to save a new one. */
   roomCode?: string;
   onRoomCode?: (code: string) => void;
+  /** Remote play: the campaign's room password (absent = none) and how to save it. */
+  roomPassword?: string;
+  onRoomPassword?: (password: string | undefined) => void;
 }
 
 function fileName(name: string) {
   return `${safeName(name)}.battlegrounds.json`;
 }
 
-export default function CombatPage({ image, scenario, store, onImport, importStatus, mode, roomCode, onRoomCode }: Props) {
+export default function CombatPage({ image, scenario, store, onImport, importStatus, mode, roomCode, onRoomCode, roomPassword, onRoomPassword }: Props) {
   perfCount('combat page renders');
   // "split" = someone else is watching: a second window (split screen) or players' own devices (remote).
   const remoteMode = mode === 'remote';
   const split = mode === 'split' || remoteMode;
   const roomCodeFallback = useRef<string | undefined>(undefined);
+  // Without a campaign to keep it in, the password lives only while this page is open.
+  const [passwordFallback, setPasswordFallback] = useState<string | undefined>(undefined);
+  const password = onRoomPassword ? roomPassword : passwordFallback;
+  const setPassword = onRoomPassword ?? setPasswordFallback;
   const room = useRemoteRoom(remoteMode, roomCode ?? roomCodeFallback.current, (c) => {
     roomCodeFallback.current = c;
     onRoomCode?.(c);
-  });
+  }, password);
   const [tool, setTool] = useState<Tool>('select');
   const [selection, setSelection] = useState<Selection>(null);
   const [draft, setDraft] = useState<TemplateDraft>({ kind: 'circle', sizeFt: 20, color: AREA_COLORS[0] });
@@ -796,6 +803,8 @@ export default function CombatPage({ image, scenario, store, onImport, importSta
                 onRetry: room.retry,
                 onLook: () => dmCamera.current && room.look(dmCamera.current),
                 onNewCode: room.newCode,
+                password,
+                onPassword: setPassword,
                 // Party members first in the list of tokens a player can be given.
                 tokens: [...scenario.tokens.filter(isParty), ...scenario.tokens.filter((t) => !isParty(t))].map((t) => ({ id: t.id, name: t.name, color: t.color, icon: t.icon })),
                 tokensOf: (name) => assignedTokens(scenario, name).map((t) => t.id),

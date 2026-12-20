@@ -19,10 +19,12 @@
             "at": { ".validate": "newData.isNumber()" },
             "offer": { ".validate": "newData.isString() && newData.val().length <= 20000" },
             "relay": { ".validate": "newData.isBoolean()" },
+            "key": { ".validate": "newData.isString() && newData.val().length <= 128" },
             "answer": {
               ".validate": "root.child('rooms').child($code).child('owner').val() === auth.uid && newData.hasChildren(['sid', 'sdp']) && newData.child('sdp').isString() && newData.child('sdp').val().length <= 20000"
             },
             "full": { ".validate": "root.child('rooms').child($code).child('owner').val() === auth.uid && newData.isBoolean()" },
+            "denied": { ".validate": "root.child('rooms').child($code).child('owner').val() === auth.uid && (newData.val() === 'password' || newData.val() === 'wrong')" },
             "$other": { ".validate": false }
           }
         },

@@ -5,6 +5,7 @@ import type { Pipe, Rtc, OfferSide } from './rtc';
 import { cleanNet, cleanWhy, hopeless, netDetails, relayReason, type LinkWhy, type NetInfo } from './netCheck';
 import { Decoder, encode } from './wire';
 import { newRoomCode } from './roomCode';
+import { cleanPassword, roomKey } from './roomKey';
 
 /**
  * Remote play. The DM's browser hosts the game (`RoomHost`); players' browsers (`RoomGuest`) meet it in the database
@@ -12,7 +13,8 @@ import { newRoomCode } from './roomCode';
  * the database instead (the relay).
  *
  * rooms/<code>: owner (DM uid), open, createdAt,
- *   signal/<player uid>: { name, sid, offer?, answer?: {sid, sdp, net}, relay?, full? }
+ *   signal/<player uid>: { name, sid, key?, offer?, answer?: {sid, sdp, net}, relay?, full?, denied? }
+ *     key: the password's fingerprint (`roomKey`) when the room has one; denied: 'password' (none given) | 'wrong'
  *   relay/<player uid>/toPlayer|toDm/<push id>: frame text
  */
 
@@ -191,8 +193,10 @@ interface Peer {
 interface SignalEntry {
   name?: string;
   sid?: string;
+  key?: string;
   offer?: string;
   relay?: boolean;
+  denied?: string;
 }
 
 const stopTries = (p: Peer) => [...p.tries].forEach((f) => f());
@@ -227,6 +231,13 @@ export class RoomHost implements Transport {
   private closed = false;
   private beat: ReturnType<typeof setInterval> | null = null;
   private claimedAt = 0;
+  /** The room's password ('' = none). Players already in keep playing when it changes. */
+  private password = '';
+  /** Each player's attempt already judged (so it is checked once). */
+  private judged = new Map<string, string>();
+  /** Players whose attempt (sid) gave the right password. */
+  private passed = new Map<string, string>();
+  private lastSignals: Record<string, SignalEntry> = {};
 
   constructor(
     private db: SignalDb,
@@ -289,12 +300,43 @@ export class RoomHost implements Transport {
     await this.db.onDisconnectRemove(path);
   }
 
+  /** Sets or removes ('' / undefined) the room's password. */
+  setPassword(password: string | undefined): void {
+    const p = cleanPassword(password);
+    if (p === this.password) return;
+    this.password = p;
+    this.judged.clear();
+    this.passed.clear();
+    if (!this.closed) this.onSignals(this.lastSignals);
+  }
+
+  /** Checks a new player's password fingerprint; lets them in (`passed`) or tells them it is missing or wrong. */
+  private judge(uid: string, e: SignalEntry): void {
+    const pw = this.password;
+    const mark = `${e.sid}|${e.key ?? ''}|${pw}`;
+    if (this.judged.get(uid) === mark) return;
+    this.judged.set(uid, mark);
+    const deny = (why: 'password' | 'wrong') => void this.db.update(`${room(this.code)}/signal/${uid}`, { denied: why }).catch(() => {});
+    if (!e.key) return deny('password');
+    void roomKey(this.code, uid, pw).then((k) => {
+      if (this.closed || pw !== this.password) return;
+      if (k !== e.key) return deny('wrong');
+      this.passed.set(uid, e.sid!);
+      this.onSignals(this.lastSignals);
+    });
+  }
+
   private onSignals(all: Record<string, SignalEntry>): void {
     if (this.closed) return;
+    this.lastSignals = all;
     for (const [uid, e] of Object.entries(all)) {
-      if (!e?.sid) continue;
+      if (!e?.sid || e.denied) continue;
       const known = this.peers.get(uid);
       if (!known || known.sid !== e.sid) {
+        if (this.password && this.passed.get(uid) !== e.sid) {
+          this.judge(uid, e);
+          continue;
+        }
         if (known) this.drop(uid, false);
         if (this.peers.size >= MAX_PLAYERS) {
           void this.db.update(`${room(this.code)}/signal/${uid}`, { full: true });
@@ -614,6 +656,10 @@ export type GuestStatus =
   | 'full'
   /** The DM removed this player (they may join again). */
   | 'removed'
+  /** The game has a password: ask the player for it (`usePassword`). */
+  | 'password'
+  /** The password given was wrong. */
+  | 'wrong-password'
   /** Can't use remote play here (not set up, unreachable). */
   | 'error';
 
@@ -623,6 +669,8 @@ export interface GuestOptions {
   directWaitMs?: number;
   backgroundMs?: number;
   retryMs?: number;
+  /** The room's password, if the player already knows it. */
+  password?: string;
 }
 
 /** One try at a direct link, from the player's side. */
@@ -661,7 +709,8 @@ export class RoomGuest implements Transport {
   ) {}
 
   private set(s: GuestStatus): void {
-    if (this.status === s) return;
+    // A second wrong password is news too.
+    if (this.status === s && s !== 'wrong-password') return;
     this.status = s;
     this.statusSubs.forEach((f) => f(s));
   }
@@ -696,7 +745,7 @@ export class RoomGuest implements Transport {
     this.beat = setInterval(() => this.tick(), HEARTBEAT_MS);
     this.offs.push(
       this.db.onValue(`${room(this.code)}/owner`, (owner) => {
-        if (this.closed || this.status === 'ended' || this.status === 'full' || this.status === 'removed') return;
+        if (this.closed || this.status === 'ended' || this.status === 'full' || this.status === 'removed' || this.needsPassword()) return;
         if (!owner) {
           // No room: wrong code, or the DM is away. A direct link may still be fine (we're offline from the database
           // while linked directly, so this only fires while we're online).
@@ -707,6 +756,16 @@ export class RoomGuest implements Transport {
         } else if (this.status === 'waiting-dm' || this.status === 'joining') void this.connect();
       }),
     );
+  }
+
+  private needsPassword(): boolean {
+    return this.status === 'password' || this.status === 'wrong-password';
+  }
+
+  /** The password the player typed: tries joining again with it. */
+  usePassword(password: string): void {
+    this.opts = { ...this.opts, password: cleanPassword(password) };
+    if (!this.closed) void this.connect();
   }
 
   private tick(): void {
@@ -746,9 +805,12 @@ export class RoomGuest implements Transport {
     const base = `${room(this.code)}/signal/${this.db.uid}`;
     this.sid = Math.random().toString(36).slice(2, 10);
     const stale = () => attempt !== this.attempt || this.closed;
+    const password = cleanPassword(this.opts.password);
     try {
+      const key = password ? await roomKey(this.code, this.db.uid, password) : null;
+      if (stale()) return;
       await this.db.remove(`${room(this.code)}/relay/${this.db.uid}`);
-      await this.db.set(base, { name: this.name.slice(0, 40), sid: this.sid, at: Date.now() });
+      await this.db.set(base, { name: this.name.slice(0, 40), sid: this.sid, at: Date.now(), ...(key ? { key } : {}) });
       await this.db.onDisconnectRemove(base);
     } catch {
       if (!stale()) this.set('waiting-dm');
@@ -761,6 +823,13 @@ export class RoomGuest implements Transport {
           this.dropLink();
           this.set('full');
         }
+      }),
+      this.db.onValue(`${base}/denied`, (v) => {
+        if ((v !== 'password' && v !== 'wrong') || stale()) return;
+        this.attempt++; // this attempt is over
+        this.dropLink();
+        void this.db.remove(base).catch(() => {});
+        this.set(v === 'wrong' && password ? 'wrong-password' : 'password');
       }),
     );
     if (this.opts.forceRelay) return this.useRelay(base, attempt);

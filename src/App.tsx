@@ -400,7 +400,9 @@ export default function App() {
       ) : page === 'combat' && scenario && image ? (
         <CombatPage image={image} scenario={scenario} store={store} onImport={onImport} importStatus={status} mode={mode ?? 'local'}
           roomCode={activeCampaign?.roomCode}
-          onRoomCode={(code) => activeCampaign && camps.edit(activeCampaign.id, (c) => ({ ...c, roomCode: code }))} />
+          onRoomCode={(code) => activeCampaign && camps.edit(activeCampaign.id, (c) => ({ ...c, roomCode: code }))}
+          roomPassword={activeCampaign?.roomPassword}
+          onRoomPassword={activeCampaign ? (pw) => camps.edit(activeCampaign.id, (c) => ({ ...c, roomPassword: pw || undefined })) : undefined} />
       ) : page === 'combat' ? null : (
         <>
           <SetupPage

@@ -7,6 +7,7 @@ import { useState } from 'react';
 import type { RoomState } from '../../hooks/useRemoteRoom';
 import type { RoomPlayer } from '../../sync/room';
 import { formatRoomCode, joinLink } from '../../sync/roomCode';
+import { cleanPassword } from '../../sync/roomKey';
 import { TokenGlyph } from './IconPicker';
 
 /** Remote play: the game room shown in the players strip. */
@@ -19,6 +20,9 @@ export interface RemoteInfo {
   onLook: () => void;
   /** Replace the campaign's code (the old link stops working). */
   onNewCode: () => void;
+  /** The room's password (absent = anyone with the code joins) and how to change it. */
+  password?: string;
+  onPassword: (password: string | undefined) => void;
   /** Tokens a player can be given to move (party first). */
   tokens: { id: string; name: string; color: string; icon?: string }[];
   /** The tokens this player controls (ids, in order). */
@@ -47,6 +51,47 @@ interface StripProps {
   onReady: (ready: boolean) => void;
   /** Remote players mode: the room instead of the second-window controls. */
   remote?: RemoteInfo | null;
+}
+
+/** The lock next to the room code: sets, changes or removes the room's password (in a pop-up). */
+function RoomPassword({ info }: { info: RemoteInfo }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState('');
+  const on = !!info.password;
+  const close = () => setOpen(false);
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    info.onPassword(cleanPassword(draft) || undefined);
+    close();
+  };
+  return (
+    <span className="room-password">
+      <button type="button" id="room-password" className={`small${on ? ' on' : ''}`} aria-expanded={open}
+        aria-label={on ? 'Room password (on)' : 'Set a room password'}
+        title={on ? `Password: ${info.password}\nPlayers type it to join.` : 'Set a password players type to join'}
+        onClick={() => {
+          setDraft(info.password ?? '');
+          setOpen((o) => !o);
+        }}>
+        {on ? '🔒' : '🔓'}
+      </button>
+      {open && (
+        <form id="room-password-pop" className="room-password-pop" onSubmit={save} onKeyDown={(e) => e.key === 'Escape' && close()}>
+          <b>Room password</b>
+          <span className="hint">Players type this to join. Players already in stay in. Leave empty for no password.</span>
+          <input id="room-password-input" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={64} autoFocus
+            autoComplete="off" spellCheck={false} placeholder="e.g. dragon42" aria-label="Room password" />
+          <div className="row">
+            <button type="submit" id="room-password-save" className="small primary">Save</button>
+            {on && (
+              <button type="button" id="room-password-remove" className="small danger" onClick={() => { info.onPassword(undefined); close(); }}>Remove</button>
+            )}
+            <button type="button" className="small" onClick={close}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </span>
+  );
 }
 
 /** A player's tokens as chips (× takes one away) and a "+ token" list to give them another. */
@@ -112,6 +157,7 @@ function RemoteRoom({ info }: { info: RemoteInfo }) {
       <div className="strip-row">
         <span className="room-code-label">Room code</span>
         <code id="room-code" className="room-code" title={link}>{formatRoomCode(state.code)}</code>
+        <RoomPassword info={info} />
         <button type="button" id="room-copy" className="small" onClick={copy} title={`Copy the link players open to join:\n${link}`}>
           {copied ? 'Copied ✓' : 'Copy link'}
         </button>

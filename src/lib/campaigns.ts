@@ -40,6 +40,8 @@ export interface Campaign {
   drive?: DriveLink;
   /** Remote play: the room code players join with; the same every session until the DM asks for a new one. */
   roomCode?: string;
+  /** Remote play: players need this password to join ('' / absent = none). Never sent to players. */
+  roomPassword?: string;
 }
 
 export function newCampaign(name: string, now = Date.now(), account?: string): Campaign {
