@@ -474,6 +474,17 @@ calibration (inline form, no `prompt()`), colour/opacity. Grid stored in image p
   (Cloudflare with a small Worker, or metered.ca) if networks are the cause.
   v1.110 summary. **v1.111** (#72) the DM strip's Remove player button is an outlined red "Remove" (`small danger
   room-remove`, 28 px) on the name row (chosen from 4 options: round ×, Remove text, icon + Remove, ⋯ menu).
+  v1.112 summary. **v1.113** (#73) room password (chosen from mockups: DM lock pop-up B, players asked only when
+  needed, link carries only the code): `Campaign.roomPassword` (App → CombatPage `roomPassword`/`onRoomPassword`, local
+  fallback without a campaign) → `useRemoteRoom(..., password)` → `RoomHost.setPassword` (set before `open()`).
+  `src/sync/roomKey.ts`: `roomKey(code, uid, pw)` = SHA-256 hex, `cleanPassword` (trim, 64). Player writes `key` in its
+  signal entry; host `judge` (once per sid|key|pw) → `passed` or writes `denied: 'password'|'wrong'`; players already in
+  stay when it changes. Guest statuses `password` / `wrong-password` (`usePassword(pw)` reconnects; owner watcher leaves
+  them alone; a repeated wrong one is re-announced). DM UI `RoomPassword` in PlayersPanel (`#room-password` 🔓/🔒 gold,
+  tooltip shows it; pop-up `#room-password-pop` input/Save/Remove/Cancel). JoinPage second screen `#join-password-card`
+  (`#join-password`, `#join-password-go`, Back), password kept per tab in sessionStorage
+  `battlegrounds:roomPassword:<code>`. **Rules**: new `key` and `denied` fields in `database.rules.json` — the user
+  pastes them into the console (shown in chat). e2e scratchpad `e2e-pass.cjs`.
 - The site is live on Firebase Hosting at the new address (sheet #51 Done). Deploy account
   `github-deploy@battlegrounds-517410.iam.gserviceaccount.com` needs Firebase Hosting Admin + **Firebase Viewer** + Cloud
   Run Viewer + API Keys Viewer (the user ran a gcloud script in Cloud Shell; the sandbox can't touch the user's Google
