@@ -137,9 +137,9 @@ function RemoteRoom({ info }: { info: RemoteInfo }) {
             <span className="via" title={p.status === 'relay' ? 'No direct link to this player: updates go through the relay and may be slower.' : undefined}>
               {STATUS_LABEL[p.status]}
             </span>
+            <button type="button" className="small danger room-remove" aria-label={`Remove ${p.name}`} title={`Remove ${p.name} from the game`}
+              onClick={() => setConfirmRemove(p.uid)}>Remove</button>
             <PlayerTokens info={info} name={p.name} />
-            <button type="button" className="mini x room-remove" aria-label={`Remove ${p.name}`} title={`Remove ${p.name} from the game`}
-              onClick={() => setConfirmRemove(p.uid)}>×</button>
             {confirmRemove === p.uid && (
               <div className="row room-confirm">
                 <span className="hint">Remove {p.name}? They can join again with the link.</span>
